@@ -38,7 +38,7 @@ public sealed class MainActivity : AwAUIActivity
             {
                 if (e.DefaultPrevented || e.IsComposing || e.Modifiers != KeyModifiers.None ||
                     e.Key is not [>= '0' and <= '9'] ||
-                    input.ActiveTextInputElement is not { IsPassword: true, IsComposing: false, ReadOnly: false })
+                    input.ActiveTextInputElement is not InputElement { IsPassword: true, IsComposing: false, ReadOnly: false })
                     return;
                 e.PreventDefault();
                 e.StopPropagation();
