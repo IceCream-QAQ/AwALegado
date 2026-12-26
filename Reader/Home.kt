@@ -418,12 +418,12 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         }.screen(appearance, viewport)
     }
 
-    private fun UiScope.credentials(waiting: Boolean) {
+    private fun UiScope.credentials(waiting: Boolean, sectionGap: Int) {
         HStack(2) {
             Button("账号登录") { mode(true) }.segment(account && !webMode).expanded().id("account-mode").disabled { waiting }
             Button("网页登录") { mode(true, true) }.segment(webMode).expanded().id("web-mode").disabled { waiting }
             Button("API Key") { mode(false) }.segment(!account).expanded().id("key-mode").disabled { waiting }
-        }.classes("segments").fillWidth().css("margin-top:18px")
+        }.classes("segments").fillWidth().css("margin-top:${sectionGap}px")
         HStack {
             Text("服务器地址").classes("label")
             Spacer()
@@ -541,6 +541,15 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     private fun UiScope.connectForm() {
         val waiting = storageBusy || busy.isNotEmpty()
         val compact = viewport.compact
+        // The touch header and first step need about 550 points with normal
+        // spacing. Give space back to the form before reducing any hit areas.
+        val short = compact && viewport.height < 560
+        val sectionGap = if (short) 8 else 18
+        val formPadding = when {
+            short -> "padding:8px 20px 10px"
+            compact -> "padding:20px 20px 28px"
+            else -> "padding:18px 36px 48px"
+        }
         HStack {
             VStack {
                 HStack {
@@ -564,7 +573,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                                 Text(if (webMode) "使用网页登录" else if (account) "登录 Legado Web" else "连接书架").classes("h1").configureElement { it.Role = Role.Heading }
                                 Text(if (account) "同步书架、阅读进度，查看段评与章评。" else "使用开放接口同步书架与进度，评论需账号登录。")
                                     .classes("note").css("margin-top:5px")
-                                credentials(waiting)
+                                credentials(waiting, sectionGap)
                                 HStack {
                                     val rememberText = if (account) "记住登录状态" else "记住 API Key"
                                     if (canRemember) Button(action = { remember = !remember }) {
@@ -598,14 +607,14 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                                         Text(if (waiting && !storageBusy) "$busy，点击取消" else actionLabel)
                                         Icon(if (storageBusy) "clock" else if (waiting) "x" else "arrow-right").size(15)
                                     }
-                                }.classes("primary").id("connect").fillWidth().disabled { storageBusy }.css("margin-top:18px")
+                                }.classes("primary").id("connect").fillWidth().disabled { storageBusy }.css("margin-top:${sectionGap}px")
                                 Button(action = { connect(true) }) {
                                     HStack(7) { Icon("book-open").size(15); Text("打开试读书架") }
                                 }.classes("outline").fillWidth().css("margin-top:10px").id("sample").disabled { waiting }
                             }
                         }.key("login-fields").fixed().fillWidth().css(if (compact) "max-width:400px" else "max-width:344px")
                     }.fixed().fillWidth().css("align-items:center;justify-content:center;min-height:100%")
-                        .css(if (compact) "padding:20px 20px 28px" else "padding:18px 36px 48px")
+                        .css(formPadding)
                 }.expanded().css("min-height:0").id("login-scroll")
                     .configureElement { it.OnFocusIn = { revealLoginField() } }
             }.expanded().fillHeight().css("min-width:0")

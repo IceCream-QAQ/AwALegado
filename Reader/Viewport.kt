@@ -30,8 +30,8 @@ internal class Viewport {
 
     fun observe(root: UIRoot): () -> Unit {
         val host = checkNotNull(root.Host)
-        touch = root.HasCoarsePrimaryPointer
         fun measure(area: Thickness) {
+            touch = root.HasCoarsePrimaryPointer
             val size = root.ViewportSize
             if (size.Width <= 0 || size.Height <= 0) return
             val left = ceil(area.Left).toInt()

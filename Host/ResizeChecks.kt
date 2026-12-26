@@ -2,6 +2,7 @@ package awalegado
 
 import AwAUI.Point
 import AwAUI.Size
+import AwAUI.Headless.HeadlessPlatformSettings
 import AwAUI.Headless.HeadlessWindow
 import AwAUI.Platform.*
 import AwAUI.UI.UIHost
@@ -20,8 +21,8 @@ internal class ResizeChecks(
     private var timestamp = 0
     private fun get(id: String) = checkNotNull(locate(host.Root.RootElement, id)) { "Missing $id" }
 
-    private fun resize(size: Size, area: Thickness = Thickness.Zero) {
-        window.Resize(size, 1.0)
+    private fun resize(size: Size, area: Thickness = Thickness.Zero, scale: Double = 1.0) {
+        window.Resize(size, scale)
         window.SendSafeArea(area)
         repeat(5) { pump() }
     }
@@ -56,6 +57,38 @@ internal class ResizeChecks(
         touch(RawPointerEventType.Down, point)
         touch(RawPointerEventType.Up, point)
         repeat(3) { pump() }
+    }
+
+    fun login(settings: HeadlessPlatformSettings) {
+        val primary = settings.PrimaryPointerCapability
+        val any = settings.AnyPointerCapability
+        val address = get("address")
+        fun checkForm(split: Boolean) {
+            val width = window.ClientSize.Width - window.SafeAreaInsets.Left.toFloat() - window.SafeAreaInsets.Right.toFloat()
+            val form = get("login-scroll").BoundingRect
+            check(abs(form.Width - (if (split) width / 2f else width)) <= 1f) { "Login column $form in $width" }
+            check(get("address") === address)
+            for (id in listOf("appearance-dark", "address", "connect", "sample")) visible(id)
+            check(get("sample").BoundingRect.Height >= 44f)
+        }
+        try {
+            settings.SetPointerCapabilities(PointerCapability.Coarse, PointerCapability.Coarse)
+            resize(Size(1920f, 1080f))
+            checkForm(true)
+            resize(Size(1025f, 769f), scale = 2.0)
+            checkForm(true)
+            saveFrame(host, "$prefix-tablet-login.png")
+            resize(Size(789f, 592f))
+            checkForm(false)
+            resize(Size(844f, 510f))
+            checkForm(true)
+            resize(Size(888f, 550f), Thickness(22.0, 16.0, 22.0, 24.0))
+            checkForm(true)
+        } finally {
+            settings.SetPointerCapabilities(primary, any)
+            resize(original)
+        }
+        println("PASS login reflow, touch targets and safe areas on window resize")
     }
 
     fun focusedField() {

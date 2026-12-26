@@ -105,6 +105,7 @@ private fun preview(args: Array<String>) {
         val resize = if (!live && args.size == 2) ResizeChecks(host, window, prefix) { pump() } else null
         for (tick in 0..8) pump()
         saveFrame(host, "$prefix-connect.png")
+        resize?.login(platform.HeadlessSettings)
         fun menuAction(name: String) {
             val menus = checkNotNull(host.Platform.MenuBar.Menu).Items
             for (i in 0 until menus.Count) {
