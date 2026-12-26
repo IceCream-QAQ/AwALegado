@@ -1,6 +1,7 @@
 package awalegado
 
 import AwAUI.Point
+import AwAUI.Color
 import AwAUI.Size
 import AwAUI.Headless.HeadlessPlatformSettings
 import AwAUI.Headless.HeadlessWindow
@@ -10,6 +11,23 @@ import System.TimeSpan
 import awaui.kotlin.hosting.saveFrame
 import kotlin.clr.byref
 import kotlin.math.abs
+
+// The sheet stays mounted during the exit animation. Wait for its actual
+// visual state so that hit tests and saved frames never race the transition.
+internal fun waitForReviews(host: UIHost, closed: Boolean, pump: () -> Unit) {
+    for (i in 0..60) {
+        val panel = locate(host.Root.RootElement, "reviews")
+        if (closed && panel == null) return
+        val scrim = locate(host.Root.RootElement, "dismiss-reviews")
+        if (!closed && panel != null && (scrim == null || scrim.VisualOverride.IsIdentity)) {
+            // FrameCompleted schedules the final layout for the next frame.
+            pump()
+            return
+        }
+        pump()
+    }
+    error("Review panel did not settle, closed=$closed")
+}
 
 // Run inside the normal --frames session. Resize the same window so that a
 // lost focus, a remounted article or a detached thread cannot pass unnoticed.
@@ -36,8 +54,9 @@ internal class ResizeChecks(
             r.Right <= size.Width - margin.Right.toFloat() && r.Bottom <= size.Height - margin.Bottom.toFloat()) {
             "$id outside safe area in $size at $r"
         }
-        check(node.IsInclusiveAncestorOf(checkNotNull(host.Root.Input.HitTester?.HitTest(r.Center)))) {
-            "$id obscured in $size"
+        val hit = checkNotNull(host.Root.Input.HitTester?.HitTest(r.Center))
+        check(node.IsInclusiveAncestorOf(hit)) {
+            "$id obscured in $size by ${hit.Tag}#${hit.Id}, expected at $r, displayed at ${node.GetBoundingClientRect()}"
         }
     }
 
@@ -57,6 +76,7 @@ internal class ResizeChecks(
         touch(RawPointerEventType.Down, point)
         touch(RawPointerEventType.Up, point)
         repeat(3) { pump() }
+        if (id == "close-reviews") waitForReviews(host, true, pump)
     }
 
     fun login(settings: HeadlessPlatformSettings) {
@@ -99,6 +119,121 @@ internal class ResizeChecks(
         resize(original)
         visible("secret")
         check(secret.IsFocused)
+    }
+
+    fun reviewSheets(app: Home, settings: HeadlessPlatformSettings) {
+        val primary = settings.PrimaryPointerCapability
+        val any = settings.AnyPointerCapability
+        val article = get("article")
+        val scroll = checkNotNull(article.ScrollController)
+        fun opened() {
+            waitForReviews(host, false, pump)
+            val box = get("reviews").BoundingRect
+            check(box.Top > article.BoundingRect.Top && box.Bottom <= window.ClientSize.Height - window.SafeAreaInsets.Bottom.toFloat())
+            check(get("article") === article && article.IsVisible && article.IsInert)
+            visible("close-reviews")
+        }
+        fun closed() {
+            waitForReviews(host, true, pump)
+            check(get("article") === article && !article.IsInert)
+        }
+        fun drag(id: String, x: Float, y: Float) {
+            val p = get(id).BoundingRect.Center
+            touch(RawPointerEventType.Down, p)
+            for (n in 1..8) touch(RawPointerEventType.Move, Point(p.X + x * n / 8, p.Y + y * n / 8))
+            touch(RawPointerEventType.Up, Point(p.X + x, p.Y + y))
+            repeat(2) { pump() }
+        }
+        try {
+            settings.SetPointerCapabilities(PointerCapability.Coarse, PointerCapability.Coarse)
+            resize(Size(390f, 844f), Thickness(0.0, 47.0, 0.0, 34.0))
+            scroll.JumpTo(0.0, 60.0)
+            repeat(3) { pump() }
+            val offset = scroll.OffsetY
+            tap("review-2")
+            opened()
+            visible("replies-0")
+            saveFrame(host, "$prefix-phone-reviews.png")
+            drag("review-handle", 0f, 28f)
+            opened()
+            val list = checkNotNull(get("review-list").ScrollController)
+            drag("review-list", 0f, -128f)
+            check(list.OffsetY > 0 && abs(scroll.OffsetY - offset) < 1.0)
+            drag("review-list", 0f, 148f)
+            opened()
+            check(list.OffsetY < 1.0)
+            tap("replies-0")
+            visible("review-back")
+            check(app.edgeBack())
+            closed()
+            check(abs(scroll.OffsetY - offset) < 1.0)
+            tap("comments")
+            opened()
+            drag("review-list", 0f, 148f)
+            closed()
+            tap("comments")
+            opened()
+            drag("review-header", 130f, 0f)
+            closed()
+            resize(Size(1025f, 769f))
+            tap("comments")
+            opened()
+            check(get("reviews").BoundingRect.Width <= 602f)
+            val point = Point(30f, 105f)
+            touch(RawPointerEventType.Down, point)
+            touch(RawPointerEventType.Up, point)
+            closed()
+        } finally {
+            settings.SetPointerCapabilities(primary, any)
+            resize(original)
+            scroll.JumpTo(0.0, 0.0)
+            repeat(3) { pump() }
+        }
+        println("PASS floating comments, scroll handoff, pull, right swipe and iOS edge back")
+    }
+
+    fun papers() {
+        val article = get("article")
+        val scroll = checkNotNull(article.ScrollController)
+        resize(Size(390f, 844f))
+        scroll.JumpTo(0.0, 160.0)
+        repeat(3) { pump() }
+        val y = scroll.OffsetY
+        fun checkPaper(key: String, background: String, ink: String) {
+            tap("typeset")
+            tap("paper-$key")
+            check(get("paper-$key").GetAttribute("aria-pressed") == "true")
+            check(get("paper-auto").GetAttribute("aria-pressed") == "false")
+            tap("close-settings")
+            val paragraph = checkNotNull(get("section-0").Children[1].FirstChild)
+            check(checkNotNull(paragraph.ComputedStyle).Color.Value == Color.Parse(ink)) { "Wrong ink for $key" }
+            check(checkNotNull(window.Framebuffer).GetPixel(4, 140) == Color.Parse(background)) { "Wrong background for $key" }
+            check(get("article") === article && abs(scroll.OffsetY - y) < 1.0)
+            saveFrame(host, "$prefix-paper-$key.png")
+        }
+        checkPaper("white", "#ffffff", "#222222")
+        checkPaper("paper", "#f3ead7", "#3b3226")
+        checkPaper("green", "#cfe6cf", "#233423")
+        checkPaper("night", "#141414", "#8f8a80")
+        checkPaper("blue", "#dce9f5", "#1f2d3a")
+        checkPaper("gray", "#3a3a3c", "#d8d8d8")
+        tap("typeset")
+        tap("night")
+        check(get("paper-blue").HasClass("chosen"))
+        tap("night")
+        check(get("paper-gray").HasClass("chosen"))
+        resize(Size(320f, 568f))
+        for (key in listOf("white", "paper", "green", "blue", "gray", "night")) {
+            visible("paper-$key")
+            check(get("paper-$key").BoundingRect.Width >= 44f)
+        }
+        tap("paper-auto")
+        check(get("paper-auto").GetAttribute("aria-pressed") == "true")
+        tap("close-settings")
+        resize(original)
+        scroll.JumpTo(0.0, 0.0)
+        repeat(3) { pump() }
+        println("PASS reading palettes, day/night recall, touch targets and unchanged position")
     }
 
     fun pageTurns() {
@@ -208,6 +343,7 @@ internal class ResizeChecks(
         check(offset > 30.0)
         tap("review-2")
         check(article.IsInert)
+        waitForReviews(host, false, pump)
         val thread = get("reviews")
         resize(Size(1440f, 900f))
         check(thread === get("reviews") && !article.IsInert)
@@ -216,6 +352,7 @@ internal class ResizeChecks(
         saveFrame(host, "$prefix-wide-reviews.png")
         resize(Size(844f, 390f), Thickness(47.0, 0.0, 47.0, 21.0))
         check(get("reviews") === thread)
+        waitForReviews(host, false, pump)
         tap("close-reviews")
         visible("back")
         visible("next")

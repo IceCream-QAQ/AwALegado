@@ -18,7 +18,7 @@ public sealed class PageTurns : IDisposable
     private Element? gestures;
     private bool active, dark, listening;
     private int lineHeight = 36;
-    private Color Paper => dark ? Color.FromRgb(16, 16, 16) : Color.White;
+    private Color paper = Color.White;
     private float visibleHeight = float.MaxValue;
 
     public PageTurns(ScrollController scroll, ReadingSettings settings, Action<bool> atBoundary)
@@ -47,12 +47,14 @@ public sealed class PageTurns : IDisposable
         article.OnWheel = Wheel;
     }
 
-    public void Sync(bool enabled, bool night, int line)
+    public void Sync(bool enabled, bool night, Color background, int line)
     {
         active = enabled;
+        // Recorded sheets contain the previous ink and paper colors.
+        if (!active || paper != background) Cancel();
+        paper = background;
         dark = night;
         lineHeight = line;
-        if (!active) Cancel();
         var next = settings.Paged && active ? scroll.Element : null;
         if (next != gestures)
         {
@@ -236,7 +238,7 @@ public sealed class PageTurns : IDisposable
         progress = 0;
         if (!ReducedMotion && scroll.Element is { Root.Host: { } host } article)
         {
-            var effect = new PageTransition(host, article, pages[i], destination, settings.Mode, Paper, dark, origin);
+            var effect = new PageTransition(host, article, pages[i], destination, settings.Mode, paper, dark, origin);
             if (effect.Ready) transition = effect;
         }
         return true;
@@ -283,7 +285,7 @@ public sealed class PageTurns : IDisposable
         if (!settings.Paged) return;
         if (transition != null) transition.Paint(dc, box, progress);
         else if (visibleHeight < box.Height)
-            dc.FillRect(new Rect(box.X, box.Y + visibleHeight, box.Width, box.Height - visibleHeight), Paper);
+            dc.FillRect(new Rect(box.X, box.Y + visibleHeight, box.Width, box.Height - visibleHeight), paper);
     }
 
     public void Cancel()

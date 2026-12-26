@@ -15,6 +15,8 @@ internal class Viewport {
         private set
     var padding by state("")
         private set
+    var reviewBackdrop by state("")
+        private set
     // A tablet can fit a navigation rail and still need touch-sized controls.
     // Decide each region independently instead of inferring a device type.
     private var touch by state(false)
@@ -23,7 +25,7 @@ internal class Viewport {
     val dockLibrary get() = width >= 768 && height >= 510
     val libraryWidth get() = (width / 5).coerceIn(if (compact) 224 else 208, 252)
     val dockToc get() = width >= 740 && height >= 420
-    val dockReviews get() = width >= 800 && height >= 420
+    val dockReviews get() = !touch && width >= 800 && height >= 420
     val bothPanels get() = width >= 1280 && height >= 510
     val tocWidth get() = (width / 5).coerceIn(234, 300)
     val reviewsWidth get() = (width * 28 / 100).coerceIn(322, 420)
@@ -41,6 +43,9 @@ internal class Viewport {
             width = (size.Width.toInt() - left - right).coerceAtLeast(1)
             height = (size.Height.toInt() - top - bottom).coerceAtLeast(1)
             padding = if (area.IsZero) "" else "padding:${top}px ${right}px ${bottom}px ${left}px"
+            // The sheet stays in the safe area. Its dimmer covers the whole
+            // window, including the toolbar and the space under system bars.
+            reviewBackdrop = "left:${-left}px;bottom:${-bottom}px;width:${size.Width.toInt()}px;height:${size.Height.toInt()}px"
         }
         measure(host.Window.SafeAreaInsets)
         val layout = root.LayoutCompleted.subscribe { measure(host.Window.SafeAreaInsets) }
@@ -49,13 +54,15 @@ internal class Viewport {
     }
 }
 
-internal fun <N : Node> N.screen(appearance: Appearance, viewport: Viewport) =
-    classes(appearance.classes + if (viewport.compact) " compact" else "").css(viewport.padding)
+internal fun <N : Node> N.screen(appearance: Appearance, viewport: Viewport, paper: ReadingPaper? = null) =
+    classes(appearance.classesFor(paper?.dark ?: appearance.dark) +
+        (if (paper == null) "" else " paper-${paper.key}") +
+        (if (viewport.compact) " compact" else "")).css(viewport.padding)
 
 // Keep the scrolling surface mounted behind a compact panel so closing it
 // restores the original position without reloading its contents.
-internal fun <N : Node> N.covered(hidden: Boolean): N {
-    if (hidden) css("visibility:hidden;pointer-events:none").configureElement {
+internal fun <N : Node> N.covered(hidden: Boolean, keepVisible: Boolean = false): N {
+    if (hidden) css(if (keepVisible) "pointer-events:none" else "visibility:hidden;pointer-events:none").configureElement {
         it.Attributes["inert"] = ""
         it.Attributes["aria-hidden"] = "true"
     }

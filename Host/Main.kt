@@ -66,6 +66,7 @@ private fun preview(args: Array<String>) {
             check(!target.IsDisabled) { "Disabled: $id" }
             host.Root.Input.DispatchClick(target)
             platform.RunFrame()
+            if (id == "close-reviews") waitForReviews(host, true) { pump() }
         }
         fun systemBack() {
             check(app.navigateBack()) { "Expected an in-app back target" }
@@ -338,6 +339,7 @@ private fun preview(args: Array<String>) {
             click("review-2")
             waitFor("comment-body-0", if (jwt) "比喻" else "猫")
             waitFor("review-more")
+            waitForReviews(host, false) { pump() }
             saveFrame(host, "$prefix-comments.png")
             click("replies-0")
             waitFor("comment-body-1", if (jwt) "那艘船" else "伏笔")
@@ -363,7 +365,7 @@ private fun preview(args: Array<String>) {
                 waitFor("comment-body-0")
             }
             systemBack()
-            check(find("reviews") == null)
+            waitForReviews(host, true) { pump() }
             click("review--1")
             waitFor("comment-body-0")
             if (find("article")?.IsInert == true) click("close-reviews")
@@ -474,6 +476,8 @@ private fun preview(args: Array<String>) {
         if (live) check(find("comments") == null) // local TXT
         saveFrame(host, "$prefix-reading.png")
         resize?.reading()
+        resize?.reviewSheets(app, platform.HeadlessSettings)
+        resize?.papers()
         resize?.pageTurns()
         val paper = checkNotNull(find("article"))
         if (find("typeset") != null) {

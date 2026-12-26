@@ -41,7 +41,7 @@ internal static class Program
             double distance = gesture.TranslationInView(view).X;
             bool completed = distance >= Math.Min(96, view.Bounds.Width * 0.25)
                 || (distance >= 24 && gesture.VelocityInView(view).X >= 600);
-            if (completed && target.TryGetTarget(out var current)) current.navigateBack();
+            if (completed && target.TryGetTarget(out var current)) current.edgeBack();
         }) { Edges = UIRectEdge.Left };
         surface.AddGestureRecognizer(back);
     }

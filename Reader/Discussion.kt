@@ -2,6 +2,7 @@ package awalegado
 
 import AwAUI.UI.Role
 import Legado.*
+import Legado.Paging.ReviewSheet
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
@@ -21,6 +22,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
     private val feed get() = if (parent == null) main else replies
     val supported = book.HasReview && (session.IsAccount || session.IsSample)
     val visible get() = para != 0
+    val inReplies get() = parent != null
     val ready get() = summary != null
     val failure get() = summaryError
 
@@ -160,38 +162,59 @@ internal class Discussion(private val session: Session, private val book: Book, 
         }.fillWidth().fixed().css("padding:15px 0;border-bottom:1px solid var(--line)")
     }
 
-    fun panel(scope: UiScope, viewport: Viewport) = with(scope) {
+    private fun UiScope.categories(inHeader: Boolean) {
+        HStack(3) {
+            for (target in listOf(-1, -2, -3)) {
+                if (has(target)) {
+                    val label = if (target == -3) "作家说" else if (target == -2) "章末" else "章评"
+                    val n = count(target)
+                    Button("$label " + if (n > 999) "999+" else n.toString()) { open(target, "") }
+                        .segment(para == target).expanded().id("switch-$target")
+                        .accessibilityLabel("$label，$n 条评论")
+                }
+            }
+        }.classes("segments").css(if (inHeader) "width:300px" else "margin-bottom:10px")
+    }
+
+    fun panel(scope: UiScope, viewport: Viewport, sheet: ReviewSheet) = with(scope) {
         val overlay = !viewport.dockReviews
         val replying = parent
         val title = if (replying != null) "回复" else caption(para)
         val total = replying?.TotalReplies ?: count(para)
+        val short = overlay && viewport.height < 480
+        val margin = ((viewport.width - 600) / 2).coerceAtLeast(6)
+        val showCategories = replying == null && (has(-1) || has(-2) || has(-3))
+        val inline = short && viewport.width >= 540 && showCategories
+        if (overlay) Button("") { sheet.Dismiss() }
+            .id("dismiss-reviews").key("reviews-scrim").accessibilityLabel("关闭评论")
+            .classes("reviewScrim").css(viewport.reviewBackdrop).ref(sheet.Scrim)
         VStack {
+            if (overlay) HStack {
+                VStack {}.width(38).height(5).cornerRadius(3).classes("reviewGrip")
+            }.fillWidth().height(if (short) 14 else 22).fixed().id("review-handle")
+                .css("justify-content:center;align-items:center")
             HStack(7) {
                 if (replying != null) symbol("chevron-left", "返回评论") { back() }.id("review-back")
                 Text(title).classes("heading").id("review-title")
                 if (total > 0) Text("$total").classes("hint")
                 Spacer()
-                symbol("x", "关闭评论") { close() }.id("close-reviews")
-            }.height(50).fixed()
-            if (replying == null && (has(-1) || has(-2) || has(-3))) HStack(3) {
-                for (target in listOf(-1, -2, -3)) {
-                    if (has(target)) {
-                        val titleText = if (target == -3) "作家说" else if (target == -2) "章末" else "章评"
-                        val n = count(target)
-                        Button("$titleText " + if (n > 999) "999+" else n.toString()) { open(target, "") }
-                            .segment(para == target).expanded().id("switch-$target")
-                            .accessibilityLabel("$titleText，$n 条评论")
-                    }
+                if (inline) {
+                    categories(true)
+                    Spacer()
                 }
-            }.classes("segments").css("margin-bottom:10px")
+                symbol("x", "关闭评论") { if (overlay) sheet.Dismiss() else close() }.id("close-reviews")
+            }.height(if (overlay && !inline) 44 else 50).fixed().id("review-header")
+                .css(if (inline) "margin-bottom:8px;align-items:center" else "")
+            if (showCategories && !inline) categories(false)
             ScrollView {
                 if (replying != null) VStack(5) {
                     Text(replying.Author).bold().single()
                     Text(replying.Body).classes("note").fillWidth()
                 }.classes("plate").padding(12).fixed()
                 else if (excerpt.isNotBlank()) {
-                    Text(if (excerpt.length > 90) excerpt.take(89) + "…" else excerpt)
-                        .classes("plate note").padding(12).fillWidth().fixed()
+                    val quote = Text(if (excerpt.length > 90) excerpt.take(89) + "…" else excerpt)
+                        .classes("plate note").padding(if (short) 8 else 12).fillWidth().fixed()
+                    if (short) quote.single()
                 }
                 for ((index, item) in rows.withIndex()) entry(item, index, replying == null)
                 if (fetching) Text("正在加载…").classes("note").padding(12).fixed()
@@ -209,11 +232,19 @@ internal class Discussion(private val session: Session, private val book: Book, 
                     Button("加载更多") { load() }.classes("outline").fillWidth()
                         .css("margin-top:14px").id("review-more")
                 } else Text("已显示全部").classes("hint").padding(14).css("text-align:center").fixed().id("comments-end")
-            }.expanded().key("thread-$para-${replying != null}")
+            }.expanded().key("thread-$para-${replying != null}").id("review-list")
+                .css(if (overlay) "overscroll-behavior-y:none" else "")
                 .css("min-height:0;padding-bottom:12px")
-        }.classes(if (overlay) "discussion panel" else "discussion").key("reviews").id("reviews")
-            .css(if (overlay) "width:100%" else "width:${viewport.reviewsWidth}px")
-            .padding(horizontal=if (overlay) ((viewport.width - 560) / 2).coerceAtLeast(16) else 17)
-            .configureElement { it.Role = Role.Region; it.AriaLabel = title }
+        }.classes(if (overlay) "discussion reviewSheet" else "discussion").key("reviews").id("reviews")
+            .css(if (overlay) "left:${margin}px;width:${viewport.width - margin * 2}px;height:${if (short) 82 else 72}%"
+                 else "width:${viewport.reviewsWidth}px")
+            .configureElement {
+                it.Role = if (overlay) Role.Dialog else Role.Region
+                it.AriaLabel = title
+                if (overlay) {
+                    it.Ref = sheet.Panel
+                    it.Attributes["aria-modal"] = "true"
+                }
+            }
     }
 }

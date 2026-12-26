@@ -1,9 +1,12 @@
 package awalegado
 
 import AwAUI.Platform.IAppearancePreference
+import AwAUI.Platform.ISystemBarsService
+import AwAUI.Platform.SystemBarStyle
 import AwAUI.Platform.WindowTheme
 import AwAUI.UI.UIRoot
 import System.Exception
+import System.OperatingSystem
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
@@ -15,7 +18,7 @@ internal class Appearance {
     private var root: UIRoot? = null
     private var release: () -> Unit = {}
     val dark get() = selected == "dark" || (selected == "system" && systemDark)
-    val classes get() = "base" + (if (dark) " night" else "") + (if (contrast) " contrast" else "")
+    fun classesFor(isDark: Boolean) = "base" + (if (isDark) " night" else "") + (if (contrast) " contrast" else "")
 
     fun attach(owner: UIRoot) {
         root = owner
@@ -51,6 +54,16 @@ internal class Appearance {
     }
 
     fun current(mode: String) = mode == selected
+
+    // On edge-to-edge hosts the page also fills the area behind the clock
+    // and the system buttons. Change their contrast without changing app mode.
+    fun systemBars(onDark: Boolean) {
+        if (!OperatingSystem.IsIOS() && !OperatingSystem.IsAndroidVersionAtLeast(35)) return
+        val bars = root?.Platform?.Get<ISystemBarsService>() ?: return
+        val style = if (onDark) SystemBarStyle.LightContent else SystemBarStyle.DarkContent
+        bars.SetStatusBarStyle(style)
+        if (OperatingSystem.IsAndroid()) bars.SetNavigationBarStyle(style)
+    }
 
     fun select(mode: String) {
         selected = mode

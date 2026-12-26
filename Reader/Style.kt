@@ -21,7 +21,9 @@ internal fun UiScope.brand() {
 
 internal fun <N : Node> N.fixed() = css("flex-shrink:0")
 internal fun <N : Node> N.single() = css("white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0")
-internal fun <N : Node> N.pressed(value: Boolean) = configureElement { it.Attributes["aria-pressed"] = value.toString() }
+internal fun <N : Node> N.pressed(value: Boolean) = configureElement {
+    it.Attributes["aria-pressed"] = if (value) "true" else "false"
+}
 internal fun Button.segment(on: Boolean) = classes(if (on) "segment selected" else "segment").pressed(on)
 internal fun <N : Node> N.toolbar(label: String) = classes("toolbar").accessibilityLabel(label).configureElement { it.Role = Role.Toolbar }
 internal fun UiScope.divider() { VStack {}.width(1).height(16).classes("rule").fixed() }
@@ -50,6 +52,7 @@ val styles = """
   --primary:#f5f5f5; --inverse:#141414; --pressed:#dedede; --ring:#bdbdbd;
   --reading:#dfdfdf; --illustration:#222222; --message:#242424;
 }
+${readingPapers.joinToString("\n") { it.style }}
 .base.contrast { --foreground:#000000; --secondary:#171717; --muted:#404040; --input:#525252; --line:#909090; --ring:#000000; --selected:#d4d4d4; }
 .base.night.contrast { --foreground:#ffffff; --secondary:#fafafa; --muted:#e5e5e5; --input:#bfbfbf; --line:#858585; --ring:#ffffff; --selected:#464646; }
 button { display:flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer;
@@ -110,8 +113,17 @@ button:disabled { opacity:0.38; cursor:default; }
 .bottom { flex-shrink:0; height:48px; padding:0 20px; border-top:1px solid var(--line); }
 .plate { background-color:var(--soft); border-radius:7px; }
 .prose { color:var(--reading); }
+.base.contrast .paperBody, .base.contrast .paperBody .prose, .base.contrast .paperBody .comment,
+.base.contrast .paperBody .muted, .base.contrast .paperBody .note { color:var(--foreground); }
 .discussion { width:322px; height:100%; flex-shrink:0; padding:0 17px;
   background-color:var(--sidebar); border-left:1px solid var(--line); }
+.reviewScrim, .reviewScrim:hover, .reviewScrim:active { position:absolute; z-index:4;
+  border-radius:0; background-color:#00000042; }
+.discussion.reviewSheet { position:absolute; bottom:-100%; z-index:5; max-height:660px;
+  border:1px solid var(--line); border-radius:20px; overflow:hidden; background-color:var(--canvas);
+  box-shadow:0 8px 32px #00000024; }
+.reviewGrip { background-color:var(--muted); opacity:0.48; }
+.reviewSheet .symbol { width:44px; height:44px; }
 .comment { padding:0 6px; height:28px; color:var(--secondary); border-radius:7px; }
 .comment:hover, .selectedComment { background-color:var(--selected); color:var(--foreground); }
 .commentBody { font-size:14px; line-height:22px; overflow-wrap:anywhere; }
@@ -119,6 +131,11 @@ button:disabled { opacity:0.38; cursor:default; }
 
 .settingsPanel { position:relative; z-index:1; background-color:var(--canvas); border:1px solid var(--line); border-radius:16px;
   box-shadow:0 8px 32px #00000020; }
+.paperAuto { height:34px; color:var(--secondary); }
+.paperChip { height:54px; border:1px solid #80808046; border-radius:10px; }
+.paperChip.chosen { border:2px solid var(--foreground); }
+.paperChip:hover { border-color:var(--secondary); }
+.compact .paperAuto { height:44px; }
 .turnChoice { height:68px; color:var(--secondary); border:1px solid var(--line); border-radius:10px; }
 .turnChoice.selected { color:var(--foreground); background-color:var(--soft); border:1.5px solid var(--foreground); }
 .turnOption { height:auto; min-height:60px; padding:10px 0; text-align:left; }

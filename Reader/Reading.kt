@@ -11,6 +11,7 @@ import Legado.Page
 import Legado.Session
 import Legado.Paging.PageTurns
 import Legado.Paging.ReadingSettings
+import Legado.Paging.ReviewSheet
 import System.Exception
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
@@ -33,6 +34,8 @@ internal class Reading(
     private var panel by state<ChapterSection?>(null)
     private val page get() = current.page
     private val discussion get() = (panel ?: current).discussion
+    private val reviewSheet = ReviewSheet { panel?.discussion?.close() }
+    private val sheetVisible get() = discussion.visible && !viewport.dockReviews
     private var pos = if (book.DurChapterIndex == initial.Index) book.DurChapterPos.coerceIn(0, 10000) else 0
     private var positionLabel by state("")
     private var saveLabel by state("")
@@ -44,6 +47,8 @@ internal class Reading(
     private var pinnedToc by state(true)
     private var compactToc by state(false)
     private var showType by state(false)
+    private val papers = PaperChoice(settings.Store)
+    private val palette get() = papers.current(appearance.dark)
     private var turnMode by state(settings.Mode)
     private var tapTurn by state(settings.Tap)
     private var volumeTurn by state(settings.Volume)
@@ -51,8 +56,8 @@ internal class Reading(
     private var showToc: Boolean
         get() = if (viewport.dockToc) pinnedToc else compactToc
         set(value) { if (viewport.dockToc) pinnedToc = value else compactToc = value }
-    private val tocVisible get() = showToc && (!discussion.visible || viewport.bothPanels)
-    private val covered get() = (tocVisible && !viewport.dockToc) || (discussion.visible && !viewport.dockReviews)
+    private val tocVisible get() = showToc && (!discussion.visible || viewport.bothPanels || sheetVisible)
+    private val covered get() = (tocVisible && !viewport.dockToc) || sheetVisible
     private val pageWidth get() = viewport.width -
         (if (tocVisible && viewport.dockToc) viewport.tocWidth else 0) -
         (if (discussion.visible && viewport.dockReviews) viewport.reviewsWidth else 0)
@@ -80,6 +85,7 @@ internal class Reading(
 
     override fun onDisappear() {
         releaseLayout()
+        reviewSheet.Dispose()
         turns.Dispose()
         session.Cancel()
         for (part in sections) part.discussion.dispose()
@@ -103,6 +109,7 @@ internal class Reading(
         var measured = current
         var chapterHeight = current.height
         val listener = root.LayoutCompleted.subscribe {
+            reviewSheet.Layout()
             val size = scroll.ViewportSize
             // After a rotation the text insets can reflow one layout later
             // than the scroll viewport. Snap again using the final line boxes.
@@ -129,8 +136,16 @@ internal class Reading(
             val old = panel
             panel = part
             if (old !== part) old?.discussion?.close()
+            if (sheetVisible) {
+                scroll.Stop()
+                return
+            }
         } else if (panel === part) {
             panel = null
+            if (!viewport.dockReviews) {
+                Root?.RequestAfterLayout { if (IsMounted && !covered) paper.Current?.Focus() }
+                return
+            }
         } else if (part.page.Index > page.Index) {
             // A late summary below the viewport must not interrupt scrolling.
             afterAppend()
@@ -163,7 +178,16 @@ internal class Reading(
 
     private fun syncTurns() {
         val active = !leaving && !loading && !covered && !showType && !discussion.visible && problem.isEmpty()
-        turns.Sync(active, appearance.dark, fontPx * 18 / 10)
+        turns.Sync(active, palette.dark, palette.fill, fontPx * 18 / 10)
+    }
+
+    private fun changePaper(value: ReadingPaper?) {
+        if (!papers.select(value)) problem = "本次背景设置只在当前阅读窗口有效。"
+    }
+
+    private fun switchNight() {
+        if (papers.automatic) appearance.select(if (appearance.dark) "light" else "dark")
+        else changePaper(papers.opposite())
     }
 
     private fun configureTurns(mode: String = turnMode, tap: Boolean = tapTurn, volume: Boolean = volumeTurn) {
@@ -368,9 +392,16 @@ internal class Reading(
         Root?.RequestAfterLayout { filter.Current?.Focus() }
     }
 
+    fun dismissReviewSheet(): Boolean {
+        if (!sheetVisible) return false
+        reviewSheet.Dismiss()
+        return true
+    }
+
     fun navigateBack() {
         when {
             leaving -> return
+            sheetVisible && !discussion.inReplies -> reviewSheet.Dismiss()
             loading -> cancelLoad()
             problem.isNotEmpty() -> problem = ""
             discussion.visible -> discussion.back()
@@ -389,7 +420,7 @@ internal class Reading(
     }
 
     private fun keyPress(event: KeyEvent) {
-        if (event.IsComposing || event.DefaultPrevented) return
+        if (event.IsComposing || event.DefaultPrevented || sheetVisible) return
         if (event.HasPrimaryModifier) {
             when (event.PhysicalKey) {
                 PhysicalKey.KeyF -> showSearch()
@@ -429,8 +460,8 @@ internal class Reading(
             Button("黑体") { adjust(serif = false) }.segment(!song).width(46).id("sans")
         }.classes("segments")
         if (!compact) divider()
-        symbol(if (appearance.dark) "sun" else "moon", if (appearance.dark) "切换为浅色" else "切换为深色") {
-            appearance.select(if (appearance.dark) "light" else "dark")
+        symbol(if (palette.dark) "sun" else "moon", if (palette.dark) "切换为浅色" else "切换为深色") {
+            switchNight()
         }.id("night")
     }
 
@@ -459,7 +490,7 @@ internal class Reading(
                 typeControls()
                 symbol("settings", "阅读设置") { toggleSettings() }.id("reading-settings").pressed(showType)
             }
-        }.toolbar("阅读工具").key("reader-bar")
+        }.toolbar("阅读工具").key("reader-bar").covered(sheetVisible, keepVisible = true)
     }
 
     private fun UiScope.settingsWindow() {
@@ -467,10 +498,10 @@ internal class Reading(
         val panelWidth = if (landscape) 740 else 384
         val inset = if (viewport.width < 350) 10 else 16
         val panelHeight = when {
-            landscape -> 225
-            !compact -> 318
-            System.OperatingSystem.IsIOS() -> 444
-            else -> 420
+            landscape -> 288
+            !compact -> 414
+            System.OperatingSystem.IsIOS() -> 540
+            else -> 516
         }
         VStack {
             Button("") { toggleSettings() }.id("dismiss-settings").accessibilityLabel("关闭阅读设置")
@@ -482,12 +513,15 @@ internal class Reading(
                     if (landscape) typeControls()
                     symbol("x", "关闭阅读设置") { toggleSettings() }.id("close-settings")
                 }.fillWidth().fixed()
+                if (compact && !landscape) HStack(3) {
+                    typeControls()
+                }.fillWidth().fixed().css("justify-content:space-between;margin:3px 0 5px")
+                paperPicker(palette, papers.automatic, landscape) { changePaper(it) }
                 if (landscape) HStack(24) {
                     VStack { turnChoices() }.expanded()
                     VStack { turnSwitches() }.expanded()
                 }.fillWidth().fixed().css("margin-top:8px")
                 else {
-                    if (compact) HStack(3) { typeControls() }.fillWidth().fixed().css("justify-content:space-between;margin:3px 0 16px")
                     turnChoices()
                     VStack {}.height(1).fillWidth().classes("rule").fixed()
                     turnSwitches()
@@ -607,6 +641,7 @@ internal class Reading(
                 symbol("chevron-right", "下页目录") { tocPage = part + 1 }.disabled { part == end }
             }.fixed()
         }.classes(if (overlay) "sidebar panel" else "sidebar").key("chapters").id("chapters")
+            .covered(sheetVisible, keepVisible = true)
             .css(if (overlay) "width:100%" else "width:${viewport.tocWidth}px")
             .padding(horizontal=if (overlay) ((viewport.width - 520) / 2).coerceAtLeast(16) else 13, vertical=if (overlay) 6 else 18)
             .configureElement { it.Role = Role.Navigation; it.AriaLabel = "章节目录" }
@@ -688,8 +723,9 @@ internal class Reading(
     }
 
     override fun body() = ui {
+        effect(palette.dark, appearance.mode) { appearance.systemBars(palette.dark) }
         effect(appearance.mode, page.Index, fontPx, tocVisible, loading, discussion.visible) { menus() }
-        effect(turnMode, volumeTurn, showType, covered, discussion.visible, loading, leaving, problem, appearance.dark, fontPx) { syncTurns() }
+        effect(turnMode, volumeTurn, showType, covered, discussion.visible, loading, leaving, problem, palette.key, fontPx) { syncTurns() }
         VStack {
             readerToolbar()
             if (problem.isNotEmpty() || saveError.isNotEmpty() || loading || leaving) {
@@ -716,13 +752,13 @@ internal class Reading(
                     VStack {
                         article()
                         if (paged) node(turns.Layer())
-                    }.expanded().fillWidth().css("min-height:0;overflow:hidden;position:relative")
+                    }.expanded().fillWidth().classes("paperBody").css("min-height:0;overflow:hidden;position:relative")
                     footer()
-                }.key("reading-pane").expanded().fillHeight().css("min-width:0").covered(covered)
+                }.key("reading-pane").expanded().fillHeight().css("min-width:0").covered(covered, keepVisible = sheetVisible)
                 if (tocVisible && !viewport.dockToc) contents()
-                if (discussion.visible) discussion.panel(this, viewport)
+                if (discussion.visible) discussion.panel(this, viewport, reviewSheet)
                 if (showType) settingsWindow()
             }.key("reading-body").expanded().css("min-height:0;align-items:stretch;position:relative")
-        }.screen(appearance, viewport).onKeyDown { keyPress(it) }
+        }.screen(appearance, viewport, palette).onKeyDown { keyPress(it) }
     }
 }

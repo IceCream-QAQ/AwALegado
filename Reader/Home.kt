@@ -119,6 +119,13 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         else -> false
     }
 
+    // A committed iOS edge swipe dismisses the entire sheet, including a
+    // thread displayed inside it. The ordinary Back action still pops one level.
+    fun edgeBack(): Boolean {
+        if (IsMounted && screen == "reading" && reader?.dismissReviewSheet() == true) return true
+        return navigateBack()
+    }
+
     // A native back request pops one visible layer. Only the host decides
     // what to do at the root. In particular, Back never clears a saved login.
     fun navigateBack(): Boolean {
@@ -688,6 +695,9 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     }
 
     override fun body() = ui {
+        effect(screen, appearance.dark, appearance.mode) {
+            if (screen != "reading") appearance.systemBars(appearance.dark)
+        }
         effect(screen, appearance.mode, screen == "shelf" && model.sidebar, model.listing, busy, account, webMode, fieldsReady, storageBusy) { menus() }
         // A software keyboard may reduce the viewport after focus has moved.
         effect(if (screen == "connect") viewport.width else 0, if (screen == "connect") viewport.height else 0) {
