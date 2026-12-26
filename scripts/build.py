@@ -159,7 +159,6 @@ def android(publish, work):
 
 
 def build(rid, work, restore_args):
-    mobile = rid in ("android-arm64", "ios-arm64")
     project = ROOT / {"android-arm64": "Mobile/Android/AwALegado.Android.csproj",
                       "ios-arm64": "Mobile/iOS/AwALegado.iOS.csproj"}.get(rid, "Desktop/AwALegado.csproj")
     # Resolve the Android SDK with its nested global.json. DotKt and Reader stay on net10.0.
@@ -170,14 +169,19 @@ def build(rid, work, restore_args):
         properties.append(f"-p:NuGetLockFilePath=obj/{rid}.packages.lock.json")
     if rid == "android-arm64" and os.environ.get("ANDROID_NDK_HOME"):
         properties.append("-p:AndroidNdkDirectory=" + os.environ["ANDROID_NDK_HOME"])
+    # The Apple SDK selects its NativeAOT runtime pack during publish.
+    # A standalone restore resolves the ordinary iOS runtime instead.
+    if rid == "ios-arm64":
+        run("dotnet", "publish", project, "-c", "Release", "-f", "net10.0-ios", "-r", rid,
+            *properties, *restore_args, cwd=cwd)
+        return ios(project, work)
     restore = ROOT / "AwALegado.slnx" if rid == "osx-arm64" else project
     run("dotnet", "restore", restore, "-r", rid, *properties, *restore_args, cwd=cwd)
     if rid == "osx-arm64":
         run("dotnet", "run", "--project", "Tests", "-c", "Release", "--no-restore")
-    out = [] if rid == "ios-arm64" else ["-o", publish]
-    run("dotnet", "publish", project, "-c", "Release", "-r", rid, "--no-restore", *properties, *out, cwd=cwd)
-    if mobile:
-        return ios(project, work) if rid == "ios-arm64" else android(publish, work)
+    run("dotnet", "publish", project, "-c", "Release", "-r", rid, "--no-restore", *properties, "-o", publish, cwd=cwd)
+    if rid == "android-arm64":
+        return android(publish, work)
     binary = publish / ("AwALegado.exe" if rid == "win-x64" else "AwALegado")
     require(binary.is_file() and not list(publish.glob("*.dll")), "Expected a standalone NativeAOT executable")
     checks = OUT / "check" / rid

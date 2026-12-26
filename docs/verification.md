@@ -8,7 +8,7 @@
 | --- | --- |
 | 锁文件还原、协议、进度写入 | 通过。JSON 测试关闭了反射序列化，覆盖两类凭据隔离、JWT 恢复与失效、验证过期、子路径和异步任务轮询 |
 | macOS NativeAOT | 通过。主程序为 arm64 Mach-O，应用包未附带 CoreCLR 或 JVM |
-| ZIP 和签名 | 压缩包完整性测试通过，解压后应用通过 codesign 严格检查 |
+| macOS 分发 | 生成 DMG 和 app.tar。hdiutil 校验通过，展开的应用包含 arm64 可执行文件，分发副本不带签名 |
 | 布局和交互 | 在 AwAUI Headless 中用实际视图渲染，覆盖外观、焦点、快捷键、检索、阅读与评论 |
 | 焦点 | 地址、用户名、密码、API Key、书架及目录搜索框使用整行焦点样式。检查地址、API Key 和用户名密码表单的鼠标与 Tab 焦点切换 |
 
@@ -18,7 +18,7 @@
 
 ## 自适应布局与触摸
 
-所有尺寸均为逻辑单位。在同一个离屏窗口中缩放并发送 AwAUI 触摸事件，检查控件的实际命中区域和滚动位置。此处仅验证共用布局和输入逻辑，未安装到 iOS 或 Android 设备。
+所有尺寸均为逻辑单位。在同一个离屏窗口中缩放并发送 AwAUI 触摸事件，检查控件的实际命中区域和滚动位置。
 
 macOS NativeAOT 发布包在以下 18 组尺寸通过 `--frames` 回归。
 
@@ -39,6 +39,16 @@ macOS NativeAOT 发布包在以下 18 组尺寸通过 `--frames` 回归。
 | ![手机登录](phone-connect.png) | ![目录](phone-toc.png) | ![跨章阅读](phone-continuous.png) |
 
 ![平板书架](tablet-shelf.png)
+
+## Android 安装测试
+
+在隔离的 Android 14 / API 34 arm64-v8a 模拟器上，用 adb 安装 [GitHub Actions 生成的 APK](https://github.com/IceCream-QAQ/AwALegado/actions/runs/51924781725/job/160540151649)。核对 Android Debug 证书、启动 Activity 和架构。安装包里只有一个原生库 `lib/arm64-v8a/libAwALegado.so`。冷启动后打开试读书架的《湖心邮局》，进入第二段评论、关闭评论、滑动正文并旋转到横屏。旋转前后应用进程保持不变。
+
+| 正文 | 第二段评论 |
+| --- | --- |
+| ![Android 正文](android-reading.png) | ![Android 评论](android-comments.png) |
+
+![Android 横屏](android-landscape.png)
 
 ## 连续阅读
 
@@ -86,4 +96,4 @@ macOS NativeAOT 发布包在以下 18 组尺寸通过 `--frames` 回归。
 
 ## 范围
 
-程序沿用 macOS 临时签名。DotKt.Stdlib 在发布时仍有 IL2104、IL3053 分析警告。此处的回归测试涵盖上述运行路径，未覆盖所有第三方书源、反向代理、VoiceOver 或其他操作系统。
+DotKt.Stdlib 在发布时仍有 IL2104、IL3053 分析警告。桌面离屏回归和 Android 模拟器试读未覆盖所有第三方书源、各系统 WebView 实际登录、VoiceOver 或移动真机。
