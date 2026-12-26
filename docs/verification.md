@@ -1,4 +1,4 @@
-# 0.5.0 验证记录
+# 0.5.1 验证记录
 
 测试机为 macOS 15.4 Apple Silicon。使用 .NET SDK 10.0.405、NativeAOT 10.0.16、DotKt 0.9.37、kAwA 0.1.0-preview.1、AwAUI 0.3.8。Kotlin 编译使用 JDK 21，Ktor 服务构建及运行使用 JDK 25。测试服务器由 [kukume/legado-web 596d5e8](https://github.com/kukume/legado-web/tree/596d5e877514bf453ca7dcd0ad2a9c865b62d786) 构建，使用独立临时目录、SQLite 数据库和一次性测试账号。
 
@@ -41,6 +41,14 @@ macOS NativeAOT 发布包在以下 18 组尺寸通过 `--frames` 回归。
 ![平板书架](tablet-shelf.png)
 
 ## Android 安装测试
+
+### 系统返回
+
+用 Android 14 的系统返回键依次检查资料库、评论回复、段评、目录、排版和正文。回复先回评论，下一次才回正文。另从左边缘向右滑动确认目录关闭。滚动后返回书架，再次进入同一本书，比较正文显示区域的像素确认阅读位置。试读书架回登录页，登录页再返回则进入后台。
+
+桌面离屏回归覆盖焦点丢失后的返回、清除目录搜索、取消登录步骤、常驻侧栏和快速重复返回。连接测试服务时检查书架首页的返回请求交由宿主处理，并在服务端回读进度。iOS 侧验证范围限于构建和包结构，边缘手势仍需真机确认。
+
+### 初次移动端构建
 
 在隔离的 Android 14 / API 34 arm64-v8a 模拟器上，用 adb 安装 [GitHub Actions 生成的 APK](https://github.com/IceCream-QAQ/AwALegado/actions/runs/51924781725/job/160540151649)。核对 Android Debug 证书、启动 Activity 和架构。安装包里只有一个原生库 `lib/arm64-v8a/libAwALegado.so`。冷启动后打开试读书架的《湖心邮局》，进入第二段评论、关闭评论、滑动正文并旋转到横屏。旋转前后应用进程保持不变。
 

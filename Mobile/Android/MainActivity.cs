@@ -10,7 +10,10 @@ using AwAUI.WebView.Android;
 
 namespace AwALegado.Mobile;
 
-[Activity(MainLauncher = true, Exported = true, WindowSoftInputMode = SoftInput.AdjustResize,
+// A launcher intent after MoveTaskToBack must resume the existing AwAUI
+// application instead of trying to attach a second one in the same process.
+[Activity(MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask,
+    WindowSoftInputMode = SoftInput.AdjustResize,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
         ConfigChanges.KeyboardHidden | ConfigChanges.SmallestScreenSize |
         ConfigChanges.ScreenLayout | ConfigChanges.UiMode | ConfigChanges.FontScale)]
