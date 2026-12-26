@@ -1,6 +1,10 @@
-# 0.5.1 验证记录
+# 0.5.2 验证记录
 
 测试机为 macOS 15.4 Apple Silicon。使用 .NET SDK 10.0.405、NativeAOT 10.0.16、DotKt 0.9.37、kAwA 0.1.0-preview.1、AwAUI 0.3.8。Kotlin 编译使用 JDK 21，Ktor 服务构建及运行使用 JDK 25。测试服务器由 [kukume/legado-web 596d5e8](https://github.com/kukume/legado-web/tree/596d5e877514bf453ca7dcd0ad2a9c865b62d786) 构建，使用独立临时目录、SQLite 数据库和一次性测试账号。
+
+## 保存登录
+
+协议测试覆盖旧格式记录、账号与 API Key 相互替换、格式损坏、存储读取异常、写入或删除未生效。真实后端回归为每种登录方式创建两次独立 UI 宿主，第一次勾选保存并登录，第二次只共享测试用存储，验证自动恢复书架和断开后的凭据删除。测试不读取开发机的真实登录信息。
 
 ## 构建和界面
 

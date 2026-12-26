@@ -113,6 +113,7 @@ public sealed class WebLibrary : ILibrary
     private readonly string key;
     private readonly string clientId = Guid.NewGuid().ToString("N");
     public Uri Endpoint { get; }
+    public const string KeyRejected = "API Key 无效或已撤销，请在 Legado Web 的「我的」中重新创建。";
 
     public static Uri Normalize(string address)
     {
@@ -145,7 +146,7 @@ public sealed class WebLibrary : ILibrary
         if (body != null) req.Content = JsonContent.Create(body, Wire.Default.Progress);
         using var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
         if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            throw new ReaderError("API Key 无效或已撤销，请在 Legado Web 的「我的」中重新创建。");
+            throw new ReaderError(KeyRejected);
         if (!resp.IsSuccessStatusCode)
         {
             if ((int)resp.StatusCode is >= 300 and < 400)

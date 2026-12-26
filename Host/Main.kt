@@ -7,6 +7,10 @@ import AwAUI.Headless.HeadlessWindow
 import AwAUI.Platform.PhysicalKey
 import AwAUI.Platform.ScrollPhase
 import AwAUI.Platform.KeyModifiers
+import AwAUI.Platform.MemorySecureStorage
+import Legado.LoginStore
+import Legado.Verification.PlatformLoginStore
+import System.Threading.CancellationToken
 import AwAUI.UI.Shortcuts
 import AwAUI.UI.InputElement
 import System.OperatingSystem
@@ -51,7 +55,8 @@ private fun preview(args: Array<String>) {
     val h = args.getOrNull(3)?.toInt() ?: 720
     val jwt = args.first() == "--check-account"
     val live = jwt || args.first() == "--check-local"
-    val app = Home(true)
+    val storage = MemorySecureStorage()
+    val app = Home(true, PlatformLoginStore(storage))
     headless(app, Size(w.toFloat(), h.toFloat()), styles) { host, platform ->
         val window = host.Window as HeadlessWindow
         fun pump() { Thread.Sleep(16); platform.RunFrame() }
@@ -373,6 +378,9 @@ private fun preview(args: Array<String>) {
         waitFor("error")
         if (live) {
             type("address", "http://127.0.0.1:18955")
+            check(find("remember")?.GetAttribute("aria-checked") == "false")
+            click("remember")
+            check(find("remember")?.GetAttribute("aria-checked") == "true")
             if (jwt) {
                 check(find("secret") == null)
                 click("connect")
@@ -564,16 +572,39 @@ private fun preview(args: Array<String>) {
             click("back")
             waitFor("shelf")
         }
-        if (live) {
-            openLibrary()
-            click("leave")
-        } else systemBack()
-        waitFor("connect")
-        check(!app.navigateBack())
+        if (!live) {
+            systemBack()
+            waitFor("connect")
+            check(!app.navigateBack())
+            check(storage.GetAsync(LoginStore.Slot, CancellationToken.None).GetAwaiter().GetResult() == null)
+        }
         println("PASS contextual back, nested panels, search, progress flush and root fallback")
-        println("PASS live=$live login, appearance, focus, filters, shortcuts, reading, progress and disconnect")
+        println("PASS live=$live login, appearance, focus, filters, shortcuts, reading and progress")
     }
     app.close()
+    if (live) checkRemembered(storage, jwt)
+}
+
+private fun checkRemembered(storage: MemorySecureStorage, jwt: Boolean) {
+    // Recreate the entire UI host. Only this test's simulated vault survives.
+    val entry = checkNotNull(storage.GetAsync(LoginStore.Slot, CancellationToken.None).GetAwaiter().GetResult())
+    check(entry.startsWith("http://127.0.0.1:18955\n" + if (jwt) "jwt:" else "lgd_"))
+    if (jwt) check(!entry.contains(checkNotNull(System.Environment.GetEnvironmentVariable("AWALEGADO_TEST_PASSWORD"))))
+    val app = Home(false, PlatformLoginStore(storage))
+    headless(app, Size(390f, 844f), styles) { host, platform ->
+        fun find(id: String) = locate(host.Root.RootElement, id)
+        fun pump() { Thread.Sleep(16); platform.RunFrame() }
+        for (i in 0..500) { pump(); if (find("shelf") != null || find("error") != null) break }
+        check(find("book-1") != null && find("notice") == null) { "Saved login did not restore shelf" }
+        host.Root.Input.DispatchClick(checkNotNull(find("toggle-sidebar")))
+        pump()
+        host.Root.Input.DispatchClick(checkNotNull(find("leave")))
+        for (i in 0..200) { pump(); if (find("connect")?.IsDisabled == false) break }
+        check(find("forget") == null && find("error") == null && find("remember")?.GetAttribute("aria-checked") == "false")
+        check(storage.GetAsync(LoginStore.Slot, CancellationToken.None).GetAwaiter().GetResult() == null)
+    }
+    app.close()
+    println("PASS saved login across UI host recreation and removal on disconnect")
 }
 
 internal fun locate(element: AwAUI.UI.Element, id: String): AwAUI.UI.Element? {

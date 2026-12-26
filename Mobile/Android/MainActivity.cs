@@ -31,7 +31,7 @@ public sealed class MainActivity : AwAUIActivity
 
     protected override Node CreateMainView(AppHostContext context)
     {
-        home = new awalegado.Home(false);
+        home = new awalegado.Home(false, new AndroidLoginStore(ApplicationContext ?? this));
         // AwAUI routes both the legacy button and Android 13+ committed
         // back gestures here. A second dispatcher would pop two levels.
         back = context.Platform.GetService<IBackButtonService>();

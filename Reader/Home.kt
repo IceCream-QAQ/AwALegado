@@ -6,17 +6,16 @@ import AwAUI.Platform.PointerButtons
 import AwAUI.UI.ImageSource
 import AwAUI.UI.KeyEvent
 import AwAUI.UI.Role
-import System.Threading.CancellationToken
+import System.OperatingSystem
 import System.Exception
 import Legado.*
 import Legado.Verification.CapView
+import Legado.Verification.PlatformLoginStore
 import Legado.Verification.SiteLoginView
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
-private const val loginName = "AwALegado.OpenAPI.v1"
-
-class Home(private val isolated: Boolean = false) : View() {
+class Home(private val isolated: Boolean = false, private val deviceStore: LoginStore? = null) : View() {
     var address by state("")
     var apiKey by state("")
     private var account by state(true)
@@ -25,6 +24,7 @@ class Home(private val isolated: Boolean = false) : View() {
     private var fieldsReady by state(false)
     private var embedded by state(false)
     private val actionLabel get() = when {
+        storageBusy -> "正在处理登录状态…"
         webMode -> "打开原站登录页"
         !account -> "连接书架"
         !fieldsReady -> "继续"
@@ -39,7 +39,9 @@ class Home(private val isolated: Boolean = false) : View() {
     private var exposed by state(false)
     private var remember by state(false)
     private var help by state(false)
-    private var stored = false
+    private var stored by state(false)
+    private var canRemember by state(true)
+    private var storageBusy by state(false)
     private var busy by state("")
     private var message by state("")
     private var reader: Reading? = null
@@ -52,12 +54,13 @@ class Home(private val isolated: Boolean = false) : View() {
     private val keyField = ref()
     private val formScroll = scrollController()
     private val artwork = ImageSource.FromBytes(Session.Artwork, "paper")
-    private val storage get() = Root?.Host?.Platform?.SecureStorage
+    private var storage: LoginStore? = null
 
     private var releaseListeners: () -> Unit = {}
     override fun onDisappear() {
         releaseListeners()
         appearance.detach()
+        storage = null
         close()
     }
 
@@ -83,21 +86,25 @@ class Home(private val isolated: Boolean = false) : View() {
             }
         }
         releaseListeners = { stopMeasuring(); keys.close(); pointer.close() }
-        if (isolated) return
-        val vault = storage ?: return
-        if (!vault.IsSupported) return
-        try {
-            val saved = vault.GetAsync(loginName, CancellationToken.None).GetAwaiter().GetResult()
-            if (!saved.isNullOrBlank() && saved.contains('\n')) {
-                address = saved.substringBefore('\n')
-                val credential = saved.substringAfter('\n')
-                account = credential.startsWith("jwt:")
-                if (!account) apiKey = credential
-                stored = true
-                remember = true
-                connect(false, if (account) credential.substringAfter("jwt:") else "")
+        val vault = deviceStore ?: PlatformLoginStore(root.Platform.SecureStorage)
+        storage = vault
+        canRemember = vault.IsSupported
+        if (isolated || !canRemember) return
+        val dispatcher = checkNotNull(root.Host?.Dispatcher)
+        storageBusy = true
+        vault.Load({ dispatcher.Post(it) }, { saved, ok ->
+            if (IsMounted && storage === vault) {
+                storageBusy = false
+                stored = !ok || saved != null
+                if (!ok) message = "无法读取保存的连接，请重新登录或选择「忘记连接」。"
+                else if (saved != null) {
+                    address = saved.Address
+                    account = saved.IsAccount
+                    remember = true
+                    connect(false, saved)
+                }
             }
-        } catch (_: Exception) { message = "无法读取系统钥匙串，请手动连接。" }
+        })
     }
 
     private fun isBackKey(event: KeyEvent): Boolean = when (event.Modifiers) {
@@ -112,6 +119,7 @@ class Home(private val isolated: Boolean = false) : View() {
     // what to do at the root. In particular, Back never clears a saved login.
     fun navigateBack(): Boolean {
         if (!IsMounted) return false
+        if (storageBusy) return true
         when (screen) {
             "reading" -> reader?.navigateBack()
             "website" -> {
@@ -143,25 +151,23 @@ class Home(private val isolated: Boolean = false) : View() {
         return true
     }
 
-    private fun storeLogin(value: String?) {
-        if (value == null && !stored) return
-        try {
-            val vault = storage
-            if (vault == null || !vault.IsSupported) {
-                message = "当前系统无法使用安全存储，本次连接未保存。"
-                return
+    private fun storeLogin(value: String?, done: () -> Unit = {}) {
+        if (value == null && !stored) { done(); return }
+        val vault = checkNotNull(storage)
+        val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
+        storageBusy = true
+        vault.Change(address, value, { dispatcher.Post(it) }, { ok ->
+            if (IsMounted && storage === vault) {
+                storageBusy = false
+                if (ok) stored = value != null
+                else {
+                    stored = true // Leave the explicit removal action available.
+                    remember = false
+                    message = if (value != null) "登录未保存，重启后需重新登录。" else "删除失败，请重试「忘记连接」。"
+                }
+                done()
             }
-            if (value != null) {
-                // Use the original keychain entry for compatibility. The tagged
-                // second line is either jwt:<ticket> or a legacy lgd_ API key.
-                vault.SetAsync(loginName, address.trim() + "\n" + value, CancellationToken.None).GetAwaiter().GetResult()
-            } else {
-                vault.RemoveAsync(loginName, CancellationToken.None).GetAwaiter().GetResult()
-            }
-            stored = value != null
-        } catch (_: Exception) {
-            message = if (value != null) "写入钥匙串失败，本次连接未保存。" else "未能删除已保存的连接，请检查钥匙串。"
-        }
+        })
     }
 
     private fun forget() {
@@ -190,34 +196,39 @@ class Home(private val isolated: Boolean = false) : View() {
         busy = ""
     }
 
-    private fun fail(reason: String) {
+    private fun fail(reason: String, restoring: Boolean = false) {
         endLogin()
         busy = ""
-        if (reason == AccountLibrary.Expired) {
-            if (screen == "shelf") disconnect() else if (screen == "connect") forget()
+        if (reason == AccountLibrary.Expired || reason == WebLibrary.KeyRejected) {
+            if (screen == "shelf") disconnect() else if (restoring) forget()
         }
         message = reason
     }
 
-    private fun enter(connection: Session, saved: String) {
+    private fun enter(connection: Session, credential: String, restoring: Boolean = false) {
         session = connection
         busy = "正在同步书架"
         connection.Shelf({ books ->
-            if (!connection.IsSample) storeLogin(if (remember) saved else null)
             apiKey = ""
             password = ""
             exposed = false
-            busy = ""
-            shelf = books
-            screen = "shelf"
-        }, { fail(it) })
+            val openShelf = {
+                busy = ""
+                shelf = books
+                screen = "shelf"
+            }
+            // Do not rewrite the vault on every cold start. A transient network
+            // error before this point leaves the last working login intact.
+            if (connection.IsSample || restoring) openShelf()
+            else storeLogin(if (remember) credential else null, openShelf)
+        }, { fail(it, restoring) })
     }
 
-    private fun signedIn(connection: Session, ticket: String) {
+    private fun signedIn(connection: Session, ticket: String, restoring: Boolean = false) {
         username = login?.Account ?: username
         endLogin()
         password = ""
-        enter(connection, "jwt:$ticket")
+        enter(connection, "jwt:$ticket", restoring)
     }
 
     private fun submit(attempt: SignIn, proof: String) {
@@ -227,9 +238,9 @@ class Home(private val isolated: Boolean = false) : View() {
         attempt.Submit(username, password, proof, { client, ticket -> signedIn(client, ticket) }, { fail(it) })
     }
 
-    private fun connect(sample: Boolean, saved: String = "") {
-        if (busy.isNotEmpty()) return
-        if (!sample && webMode && saved.isEmpty()) {
+    private fun connect(sample: Boolean, saved: SavedConnection? = null) {
+        if (storageBusy || busy.isNotEmpty()) return
+        if (!sample && webMode && saved == null) {
             openWebsite()
             return
         }
@@ -239,15 +250,15 @@ class Home(private val isolated: Boolean = false) : View() {
         val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
         try {
             if (sample || !account) {
-                val key = apiKey.trim()
-                enter(Session(address, key, sample) { task -> dispatcher.Post(task) }, key)
+                val key = saved?.Credential ?: apiKey.trim()
+                enter(Session(address, key, sample) { task -> dispatcher.Post(task) }, key, saved != null)
                 return
             }
             val attempt = SignIn(address) { task -> dispatcher.Post(task) }
             login = attempt
-            if (saved.isNotEmpty()) {
+            if (saved != null) {
                 busy = "正在恢复登录"
-                attempt.Restore(saved, { client, ticket -> signedIn(client, ticket) }, { fail(it) })
+                attempt.Restore(saved.Credential, { client, ticket -> signedIn(client, ticket, true) }, { fail(it, true) })
                 return
             }
             if (!fieldsReady) {
@@ -288,7 +299,7 @@ class Home(private val isolated: Boolean = false) : View() {
     }
 
     private fun mode(useAccount: Boolean, web: Boolean = false, fromChallenge: Boolean = false) {
-        if (!fromChallenge && (busy.isNotEmpty() || account == useAccount && webMode == web)) return
+        if (!fromChallenge && (storageBusy || busy.isNotEmpty() || account == useAccount && webMode == web)) return
         account = useAccount
         webMode = web
         fieldsReady = false
@@ -528,7 +539,7 @@ class Home(private val isolated: Boolean = false) : View() {
     }
 
     private fun UiScope.connectForm() {
-        val waiting = busy.isNotEmpty()
+        val waiting = storageBusy || busy.isNotEmpty()
         val compact = viewport.compact
         HStack {
             VStack {
@@ -555,24 +566,28 @@ class Home(private val isolated: Boolean = false) : View() {
                                     .classes("note").css("margin-top:5px")
                                 credentials(waiting)
                                 HStack {
-                                    Button(action = { remember = !remember }) {
+                                    val rememberText = if (account) "记住登录状态" else "记住 API Key"
+                                    if (canRemember) Button(action = { remember = !remember }) {
                                         HStack(8) {
                                             VStack {
                                                 if (remember) Icon("check").size(12)
                                             }.classes(if (remember) "check checked" else "check")
-                                            Text(if (account) "记住登录状态" else "保存到系统钥匙串").fontSize(13)
+                                            Text(rememberText).fontSize(13)
                                         }
                                     }.classes("link").id("remember").disabled { waiting }
-                                        .accessibilityLabel(if (account) "将登录凭据保存到系统钥匙串" else "保存到系统钥匙串").configureElement {
+                                        .accessibilityLabel(rememberText).configureElement {
                                             it.Role = Role.CheckBox
-                                            it.Attributes["aria-checked"] = remember.toString()
+                                            it.Attributes["aria-checked"] = if (remember) "true" else "false"
                                         }
+                                    else Text("此设备无法保存登录状态。").classes("hint")
                                     Spacer()
                                     if (stored && !waiting) Button("忘记连接") {
                                         message = ""
                                         forget()
-                                    }.classes("link")
+                                    }.classes("link").id("forget")
                                 }.css("margin-top:10px")
+                                if (remember && OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
+                                    Text("凭据保存在当前用户的本地文件中，未加密。").classes("hint").fixed()
                                 if (message.isNotEmpty()) HStack(8) {
                                     Icon("circle-alert").size(15)
                                     Text(message).expanded().id("error")
@@ -580,10 +595,10 @@ class Home(private val isolated: Boolean = false) : View() {
                                     .configureElement { it.Role = Role.Alert }
                                 Button(action = { if (waiting) cancel() else connect(false) }) {
                                     HStack(8) {
-                                        Text(if (waiting) "$busy，点击取消" else actionLabel)
-                                        Icon(if (waiting) "x" else "arrow-right").size(15)
+                                        Text(if (waiting && !storageBusy) "$busy，点击取消" else actionLabel)
+                                        Icon(if (storageBusy) "clock" else if (waiting) "x" else "arrow-right").size(15)
                                     }
-                                }.classes("primary").id("connect").fillWidth().css("margin-top:18px")
+                                }.classes("primary").id("connect").fillWidth().disabled { storageBusy }.css("margin-top:18px")
                                 Button(action = { connect(true) }) {
                                     HStack(7) { Icon("book-open").size(15); Text("打开试读书架") }
                                 }.classes("outline").fillWidth().css("margin-top:10px").id("sample").disabled { waiting }
@@ -632,8 +647,8 @@ class Home(private val isolated: Boolean = false) : View() {
         if (screen == "connect") {
             root.installMenus(appearance, "AwALegado", {}) {
                 group("书架") {
-                    item(actionLabel, enabled = busy.isEmpty()) { connect(false) }
-                    item("打开试读书架", enabled = busy.isEmpty()) { connect(true) }
+                    item(actionLabel, enabled = !storageBusy && busy.isEmpty()) { connect(false) }
+                    item("打开试读书架", enabled = !storageBusy && busy.isEmpty()) { connect(true) }
                 }
             }
         } else if (screen == "website") {
@@ -660,7 +675,7 @@ class Home(private val isolated: Boolean = false) : View() {
     }
 
     override fun body() = ui {
-        effect(screen, appearance.mode, screen == "shelf" && model.sidebar, model.listing, busy, account, webMode, fieldsReady) { menus() }
+        effect(screen, appearance.mode, screen == "shelf" && model.sidebar, model.listing, busy, account, webMode, fieldsReady, storageBusy) { menus() }
         // A software keyboard may reduce the viewport after focus has moved.
         effect(if (screen == "connect") viewport.width else 0, if (screen == "connect") viewport.height else 0) {
             if (screen == "connect") revealLoginField()

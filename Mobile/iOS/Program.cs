@@ -17,7 +17,7 @@ internal static class Program
             .UseStyleSheet(awalegado.StyleKt.styles)
             .Run(args, context =>
             {
-                var home = new awalegado.Home(false);
+                var home = new awalegado.Home(false, new KeychainLoginStore());
                 if (context.Platform is IosPlatform { CurrentWindow: { } window })
                     AttachBackGesture(window.View, home);
                 return home;
