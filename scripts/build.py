@@ -81,7 +81,7 @@ def linux(rid, binary, work):
 
 
 def unsigned(binary):
-    run("lipo", "-verify_arch", "arm64", binary)
+    run("lipo", binary, "-verify_arch", "arm64")
     # Apple linkers may attach an ad-hoc signature automatically. Strip it
     # only from the distribution copy, after any local smoke tests.
     def signed():

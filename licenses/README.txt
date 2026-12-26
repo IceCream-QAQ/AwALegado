@@ -13,7 +13,7 @@ Lucide / Feather
 ISC and MIT licenses, see Lucide.txt
 https://lucide.dev
 
-.NET NativeAOT runtime 10.0.16
+.NET NativeAOT runtime (.NET 10 on desktop and iOS, .NET 11 on Android)
 See DotNet.txt and DotNet-notices.txt
 https://github.com/dotnet/runtime
 

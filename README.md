@@ -1,6 +1,20 @@
 # AwALegado
 
-用 Kotlin 和 [kAwA](https://github.com/IceCream-QAQ/kAwA) 写的文字阅读器。界面通过 [DotKt](https://github.com/tmyt/dotkt) 编译，连接 [kukume/legado-web](https://github.com/kukume/legado-web) 的账号接口或 OpenAPI v1。当前交付为 macOS Apple Silicon 的 NativeAOT 应用。
+用 Kotlin 和 [kAwA](https://github.com/IceCream-QAQ/kAwA) 写的文字阅读器。界面通过 [DotKt](https://github.com/tmyt/dotkt) 编译，连接 [kukume/legado-web](https://github.com/kukume/legado-web) 的账号接口或 OpenAPI v1。桌面和移动端共用 Reader，使用 .NET NativeAOT 发布。
+
+## 下载与构建
+
+在 [GitHub Actions](https://github.com/IceCream-QAQ/AwALegado/actions/workflows/native.yml) 中打开成功的运行记录，按平台从 Artifacts 下载单个文件。工作流也可以从 Actions 页面手动触发。
+
+| 平台 | 文件 | 使用说明 |
+| --- | --- | --- |
+| Windows amd64 | `AwALegado-windows-amd64.exe` | 单个 EXE，网页登录使用系统 WebView2 |
+| Linux amd64、aarch64 | `AwALegado-linux-x86_64.AppImage`、`AwALegado-linux-aarch64.AppImage` | 下载后用 `chmod +x` 赋予执行权限。没有 FUSE 时可附加 `--appimage-extract-and-run` |
+| macOS arm64 | `AwALegado-macos-arm64.dmg`、`AwALegado-macos-arm64.app.tar` | 两种格式包含相同的未签名应用，运行前需要本地签名 |
+| Android arm64 | `AwALegado-android-arm64-debug.apk` | Release 优化、调试证书签名。NativeAOT 仍属[实验性功能](https://learn.microsoft.com/dotnet/android/messages/xa1040) |
+| iOS / iPadOS arm64 | `AwALegado-ios-arm64-unsigned.ipa` | iPhone 与 iPad 通用的未签名真机包，需自行签名及配置描述文件后安装 |
+
+除 Android 调试证书外，工作流不使用签名证书，不需要配置个人密钥。详见[构建和平台说明](docs/build.md)。
 
 ## 0.5.0 自适应布局
 
@@ -34,7 +48,7 @@
 
 修复了 HTTPS 登录页在首屏加载后变白的问题。加载状态变化时保留同一个网页视图，HTTP 连接的安全提示改在地址下方常驻。
 
-在 macOS 上打开 AwALegado.app。初次启动默认检测登录方式，已有的 API Key 可继续使用。应用使用本机临时签名，未做 Developer ID 签名或 Apple 公证，运行时无需安装 Java、Node.js 或 .NET。
+初次启动默认检测登录方式，已有的 API Key 可继续使用。桌面应用运行时无需额外安装 Java、Node.js 或 .NET。
 
 | 方式 | 操作 | 能力 |
 | --- | --- | --- |
@@ -45,7 +59,7 @@
 
 服务地址填写网页版根地址，例如 `http://localhost:8955`，反向代理需保留子路径。也接受原来的 `/openapi/v1` 后缀。公网请用 HTTPS，明文 HTTP 不会加密密码和凭据。应用不会自动跟随重定向发送登录信息。
 
-**启用 Cap 的站点**　请确认顶部显示的是你的 Legado Web 服务地址。在应用内的独立 WKWebView 中完成验证和登录，看到网页版书架后点右上角「连接书架」。这一步只会使用本次私有窗口、同一服务下的登录状态。应用通过 `/api/auth/me` 确认会话后加载原生书架。返回登录页时关闭私有窗口。不会读取 Safari 或其他浏览器的会话。
+**启用 Cap 的站点**　请确认顶部显示的是你的 Legado Web 服务地址。在应用内的原站网页中完成验证和登录，看到网页版书架后点右上角「连接书架」。这一步只会使用当前应用内网页、同一服务下的登录状态。应用通过 `/api/auth/me` 确认会话后加载原生书架。返回登录页时关闭网页视图。Android 系统 WebView 可能保留站点登录信息。不会读取 Safari 或其他浏览器的会话。
 
 如果部署只有 API、没有网页前端，可从网页工具栏点「改用内置登录」。内置组件遇到 `instr_timeout` 表示浏览器检查超时，此时还没到登录验票阶段。请使用「网页登录」。在反向代理中应填写最终的公开服务入口，跨站单点登录和依赖代理额外 Cookie 的部署可能无法接续会话。
 
@@ -100,13 +114,13 @@
 
 ## 在 macOS 构建
 
-需要 .NET SDK 10.0.405、JDK 21 和 Xcode Command Line Tools。首次还原使用 NuGet.Config 中的 DotKt 自建源和 NuGet.org。脚本会优先使用 PATH 中的 dotnet，找不到时检查 ~/.dotnet。
+需要 .NET SDK 10.0.405、Python 3、JDK 21 和 Xcode Command Line Tools。首次还原使用 NuGet.Config 中的 DotKt 自建源和 NuGet.org。脚本会优先使用 PATH 中的 dotnet，找不到时检查 ~/.dotnet。
 
 ```sh
 ./scripts/macos.sh --locked-mode
 ```
 
-脚本依次还原解决方案、运行协议测试、执行 NativeAOT 发布、组装和签名应用、用发布后的程序做离屏交互测试，最后打包 ZIP。Apple Silicon 的输出在 `artifacts/AwALegado.app` 和 `artifacts/AwALegado-osx-arm64.zip`。仓库锁文件对应 osx-arm64。更换 RID 时去掉 `--locked-mode`，在对应系统上重新还原。Swift 仅用于重新绘制图标，常规打包直接读取 assets/AwALegado.icns。
+脚本调用 `python3 scripts/build.py osx-arm64`，运行协议和离屏界面测试后，在 `artifacts/packages/osx-arm64` 生成未签名的 DMG 和 TAR。仓库中的 NuGet 锁文件对应 osx-arm64，其他目标的锁文件写在各项目的 obj 目录。如果本地已通过其他 RID 更新过锁文件，先运行 `dotnet restore AwALegado.slnx -r osx-arm64`。
 
 详见[本版实测记录](docs/verification.md)。开发和快速检查可在工程根目录运行以下命令。
 
@@ -117,7 +131,7 @@ mkdir -p artifacts/check
 dotnet run --project Desktop -- --frames artifacts/check/dev
 dotnet run --project Desktop -- --frames artifacts/check/phone 390 844
 dotnet run --project Desktop -- --frames artifacts/check/landscape 844 390
-artifacts/AwALegado.app/Contents/MacOS/AwALegado --window-check
+dotnet run --project Desktop -- --window-check
 ```
 
 `--frames` 用 AwAUI Headless 生成实际界面截图，并测试搜索、翻章、进度恢复、排版和断开连接。参数为截图文件名前缀，可在后面附加逻辑宽和高。省略宽高时还会在同一窗口中测试触摸、安全区、输入框和跨尺寸切换。打包脚本会依次测试桌面、手机和平板布局。`--window-check` 短暂打开真实桌面窗口并自动关闭。以上检查均不读取个人密钥。
@@ -145,24 +159,23 @@ artifacts/AwALegado.app/Contents/MacOS/AwALegado --window-check
 
 ```sh
 python3 Tests/verify-live.py /path/to/legado-web/server/build/libs/legado-web.jar \
-  artifacts/AwALegado.app/Contents/MacOS/AwALegado
+  Desktop/bin/Release/net10.0/osx-arm64/native/AwALegado
 ```
 
 脚本需要空闲的 127.0.0.1:18955。它创建一次性 SQLite 数据库、账号和密钥，导入两本 TXT 和一个只返回本地测试数据的 JS 书源，验证双登录、搜索、翻章、跨章滚动、进度、评论和回复。测试书《十二座桥》还包含特意设置的卷名和不可用章节，用于检验跳过与失败重试。该脚本只做接口和离屏阅读回归，不会打开网页登录或验证窗口。结束时关闭服务并清理临时库。测试日志和截图位于 `artifacts/check`。在命令末尾加 `--size 390 844` 可验证手机布局，结果位于 `artifacts/check/390x844`。
 
-## 项目结构与后续平台
+## 项目结构
 
 | 模块 | 职责 |
 | --- | --- |
 | Core | .NET 10 类库。HttpClient、System.Text.Json 源生成、请求取消、进度写入和内置试读数据 |
 | Reader | DotKt 与 kAwA。账号和 API Key 表单、书架、目录、阅读及评论面板 |
-| Verification | AwAUI.WebView 原站会话确认和内置验证组件。Desktop 注册 macOS WKWebView 后端，其他平台需注册对应后端 |
+| Verification | AwAUI.WebView 原站会话确认和内置验证组件。由各平台入口注册原生 WebView 后端 |
 | Host | Kotlin 桌面窗口、渲染和交互自测。使用 kAwA.Hosting |
 | Desktop | NativeAOT 可识别的 C# 主入口、发布设置和 macOS 应用信息 |
+| Mobile/Android、Mobile/iOS | Android Activity 与 iOS / iPadOS 场景宿主，直接加载 Reader |
 | Tests | 协议与进度测试，以及真实 Ktor 后端回归脚本 |
 
 验证页使用 [Cap 官方组件](https://capjs.js.org/guide/widget.html) 的交互式验证事件。Verification/vendor 包含与本次 legado-web 锁文件一致的 cap-widget 0.1.69 与 @cap.js/wasm 0.0.8 的原始发布文件，构建无需运行 npm。来源和完整性信息在 Verification/package-lock.json。
-
-已实测 Apple Silicon macOS 15.4。Windows 和 Linux 可从现有 Desktop 项目在对应系统试编译 `dotnet publish Desktop -c Release -r win-x64` 或 `dotnet publish Desktop -c Release -r linux-x64`，尚无验证过的安装包。手机和平板布局复用 Reader。iOS 和 Android 仍需接入移动宿主、生命周期、原生 WebView、签名和设备验证，当前没有移动端安装包。
 
 DotKt.Sdk 0.9.37、kAwA 0.1.0-preview.1 和 AwAUI 0.3.8 一起验证。DotKt 标准库在原生发布时仍有 IL2104、IL3053 分析警告。已将通用比较器的排序移至强类型 .NET 方法。更新工具链时请重新运行原生交互及真实后端测试。依赖许可证在 licenses 目录。
