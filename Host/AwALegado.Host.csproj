@@ -1,0 +1,10 @@
+<Project Sdk="DotKt.Sdk/0.9.37">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Reader/AwALegado.Reader.csproj" />
+    <PackageReference Include="evil-kt.kAwA.Hosting" Version="[0.1.0-preview.1]" />
+  </ItemGroup>
+</Project>

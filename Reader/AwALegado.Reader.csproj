@@ -1,0 +1,11 @@
+<Project Sdk="DotKt.Sdk/0.9.37">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/AwALegado.Core.csproj" />
+    <PackageReference Include="evil-kt.kAwA" Version="[0.1.0-preview.1]" />
+    <PackageReference Include="evil-kt.kAwA.Icons" Version="[0.1.0-preview.1]" />
+  </ItemGroup>
+</Project>
