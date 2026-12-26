@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Build one NativeAOT target on its native GitHub runner or a matching local host."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import platform
+import plistlib
+import shutil
+import struct
+import subprocess
+import tarfile
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = Path(os.environ.get("OUT_DIR", ROOT / "artifacts")).resolve()
+TARGETS = ("win-x64", "linux-x64", "linux-arm64", "osx-arm64", "android-arm64", "ios-arm64")
+# Official AppImage type-2 runtimes. Verify the bytes before building or running the image.
+RUNTIMES = {
+    "linux-x64": ("x86_64", 62, "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"),
+    "linux-arm64": ("aarch64", 183, "9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900"),
+}
+
+
+def run(*args, cwd=ROOT):
+    print("+", *args, flush=True)
+    subprocess.run(args, cwd=cwd, check=True)
+
+
+def require(ok, reason):
+    if not ok:
+        raise SystemExit(reason)
+
+
+def verify_elf(header, machine):
+    require(header[:6] == b"\x7fELF\x02\x01" and int.from_bytes(header[18:20], "little") == machine,
+            "Unexpected ELF architecture")
+
+
+def verify_exe(path):
+    with path.open("rb") as stream:
+        require(stream.read(2) == b"MZ", "Invalid Windows executable")
+        stream.seek(60)
+        stream.seek(struct.unpack("<I", stream.read(4))[0])
+        require(stream.read(6) == b"PE\0\0\x64\x86", "Expected an amd64 PE")
+        stream.seek(18 + 112 + 14 * 8, 1)
+        require(stream.read(8) == bytes(8), "Managed PE found in NativeAOT output")
+
+
+def linux(rid, binary, work):
+    arch, machine, digest = RUNTIMES[rid]
+    with binary.open("rb") as stream:
+        verify_elf(stream.read(64), machine)
+    runtime = work / "runtime"
+    run("curl", "-fsSL", "--retry", "4", "-o", runtime,
+        f"https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-{arch}")
+    raw = runtime.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == digest, "AppImage runtime changed. Verify the new upstream SHA-256.")
+    verify_elf(raw, machine)
+    require(raw[8:11] == b"AI\x02", "Expected a type-2 AppImage runtime")
+    app = work / "AppDir"
+    (app / "usr/bin").mkdir(parents=True)
+    shutil.copy2(binary, app / "usr/bin/AwALegado")
+    shutil.copytree(ROOT / "licenses", app / "usr/share/doc/awalegado")
+    shutil.copy2(ROOT / "assets/awalegado.png", app)
+    (app / ".DirIcon").symlink_to("awalegado.png")
+    (app / "AppRun").symlink_to("usr/bin/AwALegado")
+    (app / "awalegado.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=AwALegado\nExec=AwALegado\n"
+        "Icon=awalegado\nCategories=Office;Literature;\nTerminal=false\n", encoding="utf-8")
+    payload = work / "root.squashfs"
+    run("mksquashfs", app, payload, "-noappend", "-all-root", "-no-progress", "-comp", "gzip")
+    image = work / f"AwALegado-linux-{arch}.AppImage"
+    with image.open("wb") as dest, payload.open("rb") as src:
+        dest.write(raw)
+        shutil.copyfileobj(src, dest)
+    image.chmod(0o755)
+    run(image, "--appimage-extract-and-run", "--frames", work / "appimage", "390", "844")
+    return [image]
+
+
+def unsigned(binary):
+    run("lipo", "-verify_arch", "arm64", binary)
+    # Apple linkers may attach an ad-hoc signature automatically. Strip it
+    # only from the distribution copy, after any local smoke tests.
+    def signed():
+        return subprocess.run(["codesign", "-d", binary], capture_output=True).returncode == 0
+    if signed():
+        run("codesign", "--remove-signature", binary)
+    require(not signed(), f"Signature remains on {binary}")
+
+
+def macos(binary, work):
+    volume = work / "volume"
+    bundle = volume / "AwALegado.app"
+    contents = bundle / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    shutil.copytree(ROOT / "licenses", contents / "Resources/licenses")
+    shutil.copy2(ROOT / "Desktop/Info.plist", contents)
+    shutil.copy2(ROOT / "assets/AwALegado.icns", contents / "Resources")
+    executable = contents / "MacOS/AwALegado"
+    shutil.copy2(binary, executable)
+    run("plutil", "-lint", contents / "Info.plist")
+    unsigned(executable)
+    tar = work / "AwALegado-macos-arm64.app.tar"
+    with tarfile.open(tar, "w") as archive:
+        archive.add(bundle, arcname=bundle.name)
+    (volume / "Applications").symlink_to("/Applications")
+    dmg = work / "AwALegado-macos-arm64.dmg"
+    run("hdiutil", "create", "-volname", "AwALegado", "-srcfolder", volume,
+        "-format", "UDZO", "-fs", "HFS+", dmg)
+    run("hdiutil", "verify", dmg)
+    return [dmg, tar]
+
+
+def ios(project, work):
+    # Package the device bundle directly, without an Xcode archive/export or a provisioning profile.
+    bundle = project.parent / "bin/Release/net10.0-ios/ios-arm64/AwALegado.app"
+    payload = work / "Payload"
+    staged = payload / bundle.name
+    shutil.copytree(bundle, staged, symlinks=True)
+    with (staged / "Info.plist").open("rb") as src:
+        info = plistlib.load(src)
+    require(set(info["UIDeviceFamily"]) == {1, 2} and info["CFBundleSupportedPlatforms"] == ["iPhoneOS"],
+            "Expected a device app supporting iPhone and iPad")
+    unsigned(staged / info["CFBundleExecutable"])
+    require(not list(staged.rglob("embedded.mobileprovision")) and not list(staged.rglob("_CodeSignature")),
+            "Unexpected signing material in app")
+    require(not list(staged.rglob("*.dll")), "Managed assemblies found in iOS NativeAOT output")
+    ipa = work / "AwALegado-ios-arm64-unsigned.ipa"
+    run("ditto", "-c", "-k", "--norsrc", "--keepParent", payload, ipa)
+    with zipfile.ZipFile(ipa) as archive:
+        require("Payload/AwALegado.app/Info.plist" in archive.namelist() and archive.testzip() is None, "Invalid IPA")
+    return [ipa]
+
+
+def android(publish, work):
+    signed = list(publish.glob("*-Signed.apk"))
+    require(len(signed) == 1, f"Expected one debug-signed APK, got {list(publish.glob('*.apk'))}")
+    apk = work / "AwALegado-android-arm64-debug.apk"
+    shutil.copy2(signed[0], apk)
+    sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
+    signer = "apksigner.bat" if os.name == "nt" else "apksigner"
+    tools = sorted((sdk / "build-tools").glob(f"*/{signer}"))
+    cert = subprocess.check_output([tools[-1], "verify", "--print-certs", apk], text=True)
+    require("android debug" in cert.lower(), "Expected an Android debug signing certificate")
+    with zipfile.ZipFile(apk) as archive:
+        libs = [n for n in archive.namelist() if n.startswith("lib/") and n.endswith(".so")]
+        require({n.split("/")[1] for n in libs} == {"arm64-v8a"}, f"Unexpected Android ABI: {libs}")
+        require(not any("libcoreclr" in n or "libmonosgen" in n or "libassemblies." in n for n in libs),
+                "Managed runtime detected, expected Android NativeAOT")
+        require(any(archive.getinfo(n).file_size > 2_000_000 for n in libs), "Missing native app library")
+        for name in libs:
+            with archive.open(name) as lib:
+                verify_elf(lib.read(64), 183)
+        print("APK native libraries:", *libs)
+    return [apk]
+
+
+def build(rid, work, restore_args):
+    mobile = rid in ("android-arm64", "ios-arm64")
+    project = ROOT / {"android-arm64": "Mobile/Android/AwALegado.Android.csproj",
+                      "ios-arm64": "Mobile/iOS/AwALegado.iOS.csproj"}.get(rid, "Desktop/AwALegado.csproj")
+    # Resolve the Android SDK with its nested global.json. DotKt and Reader stay on net10.0.
+    cwd = project.parent
+    publish = work / "publish"
+    properties = ["-p:Configuration=Release"]
+    if rid != "osx-arm64":
+        properties.append(f"-p:NuGetLockFilePath=obj/{rid}.packages.lock.json")
+    if rid == "android-arm64" and os.environ.get("ANDROID_NDK_HOME"):
+        properties.append("-p:AndroidNdkDirectory=" + os.environ["ANDROID_NDK_HOME"])
+    restore = ROOT / "AwALegado.slnx" if rid == "osx-arm64" else project
+    run("dotnet", "restore", restore, "-r", rid, *properties, *restore_args, cwd=cwd)
+    if rid == "osx-arm64":
+        run("dotnet", "run", "--project", "Tests", "-c", "Release", "--no-restore")
+    out = [] if rid == "ios-arm64" else ["-o", publish]
+    run("dotnet", "publish", project, "-c", "Release", "-r", rid, "--no-restore", *properties, *out, cwd=cwd)
+    if mobile:
+        return ios(project, work) if rid == "ios-arm64" else android(publish, work)
+    binary = publish / ("AwALegado.exe" if rid == "win-x64" else "AwALegado")
+    require(binary.is_file() and not list(publish.glob("*.dll")), "Expected a standalone NativeAOT executable")
+    checks = OUT / "check" / rid
+    checks.mkdir(parents=True, exist_ok=True)
+    if rid == "osx-arm64":
+        run(binary, "--frames", checks / "app")
+        run(binary, "--frames", checks / "phone", "390", "844")
+        run(binary, "--frames", checks / "tablet", "768", "1024")
+        return macos(binary, work)
+    if rid in RUNTIMES:
+        return linux(rid, binary, work)
+    verify_exe(binary)
+    exe = work / "AwALegado-windows-amd64.exe"
+    shutil.copy2(binary, exe)
+    run(exe, "--frames", checks / "app", "390", "844")
+    return [exe]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=TARGETS)
+    parser.add_argument("--locked-mode", action="store_true", help="Use the checked-in macOS NuGet lockfiles")
+    args, extra = parser.parse_known_args()
+    if args.locked_mode:
+        require(args.target == "osx-arm64", "The checked-in lockfiles target osx-arm64")
+        extra.append("--locked-mode")
+    require(all(x.startswith("-p:") or x == "--locked-mode" for x in extra), "Unexpected restore arguments")
+    print("Host:", platform.system(), platform.machine(), "Target:", args.target, flush=True)
+    target = OUT / "packages" / args.target
+    target.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=OUT) as scratch:
+        for output in build(args.target, Path(scratch), extra):
+            digest = hashlib.sha256(output.read_bytes()).hexdigest()
+            dest = target / output.name
+            output.replace(dest)
+            print(f"{digest}  {dest}")
+
+
+if __name__ == "__main__":
+    main()

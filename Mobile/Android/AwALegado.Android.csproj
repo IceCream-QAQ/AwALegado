@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>AwALegado</AssemblyName>
+    <ApplicationId>io.github.icecream_qaq.awalegado</ApplicationId>
+    <ApplicationTitle>AwALegado</ApplicationTitle>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <AndroidKeyStore>false</AndroidKeyStore>
+    <PublishAot>true</PublishAot>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Reader/AwALegado.Reader.csproj" />
+    <PackageReference Include="AwAUI.Android.App" Version="[0.3.8]" />
+    <PackageReference Include="AwAUI.WebView.Android" Version="[0.3.8]" />
+    <AndroidResource Include="../../assets/awalegado.png" Link="Resources/drawable-xxxhdpi/awalegado.png" />
+    <AndroidAsset Include="../../licenses/*.txt" Link="Assets/licenses/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

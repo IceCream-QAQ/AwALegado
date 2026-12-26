@@ -1,13 +1,13 @@
 using System;
 using AwAUI.WebView;
-using AwAUI.WebView.MacOS;
+using AwAUI.WebView.Desktop;
 
 internal static class Program
 {
     [STAThread]
     static void Main(string[] args)
     {
-        if (OperatingSystem.IsMacOS()) WebViewRegistry.RegisterDefault(new MacWebViewBackend());
+        WebViewRegistry.RegisterDefault(DesktopWebView.CreateBackend());
         new awalegado.Launcher().run(args);
     }
 }

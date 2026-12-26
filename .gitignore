@@ -7,3 +7,8 @@ obj/
 artifacts/
 .DS_Store
 node_modules/
+__pycache__/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision

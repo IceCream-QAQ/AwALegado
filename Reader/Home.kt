@@ -55,6 +55,7 @@ class Home(private val isolated: Boolean = false) : View() {
     override fun onDisappear() {
         releaseListeners()
         appearance.detach()
+        close()
     }
 
     override fun onAppear() {
