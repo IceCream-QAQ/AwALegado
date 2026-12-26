@@ -117,10 +117,20 @@ button:disabled { opacity:0.38; cursor:default; }
 .commentBody { font-size:14px; line-height:22px; overflow-wrap:anywhere; }
 .avatar { align-items:center; justify-content:center; background-color:var(--selected); color:var(--secondary); }
 
+.settingsPanel { position:relative; z-index:1; background-color:var(--canvas); border:1px solid var(--line); border-radius:16px;
+  box-shadow:0 8px 32px #00000020; }
+.turnChoice { height:68px; color:var(--secondary); border:1px solid var(--line); border-radius:10px; }
+.turnChoice.selected { color:var(--foreground); background-color:var(--soft); border:1.5px solid var(--foreground); }
+.turnOption { height:auto; min-height:60px; padding:10px 0; text-align:left; }
+.switchTrack { height:24px; width:40px; padding:3px; border-radius:12px; background-color:#aaa; align-items:center; }
+.switchTrack.checked { background-color:var(--primary); justify-content:flex-end; }
+.switchKnob { background-color:#fff; box-shadow:0 1px 3px #00000030; }
+.checked .switchKnob { background-color:var(--inverse); }
 .base.compact { font-size:15px; }
 .compact button { font-size:15px; }
 .compact .glyph { font-size:20px; }
 .compact .symbol { width:48px; height:48px; }
+.compact .settingsPanel .symbol { width:44px; height:44px; }
 .compact .link { height:44px; font-size:14px; }
 .compact .command, .compact .primary, .compact .outline { height:48px; border-radius:10px; }
 .compact .segments { border-radius:12px; }

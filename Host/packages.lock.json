@@ -323,11 +323,18 @@
       "awalegado.core": {
         "type": "Project"
       },
+      "awalegado.paging": {
+        "type": "Project",
+        "dependencies": {
+          "AwAUI.UI": "[0.3.8, 0.3.8]"
+        }
+      },
       "awalegado.reader": {
         "type": "Project",
         "dependencies": {
-          "AwALegado.Core": "[1.0.0, )",
-          "AwALegado.Verification": "[1.0.0, )",
+          "AwALegado.Core": "[0.5.2, )",
+          "AwALegado.Paging": "[0.5.2, )",
+          "AwALegado.Verification": "[0.5.2, )",
           "DotKt.Stdlib": "[0.9.37, )",
           "evil-kt.kAwA": "[0.1.0-preview.1, 0.1.0-preview.1]",
           "evil-kt.kAwA.Icons": "[0.1.0-preview.1, 0.1.0-preview.1]"
@@ -336,7 +343,7 @@
       "awalegado.verification": {
         "type": "Project",
         "dependencies": {
-          "AwALegado.Core": "[1.0.0, )",
+          "AwALegado.Core": "[0.5.2, )",
           "AwAUI.WebView": "[0.3.8, 0.3.8]"
         }
       }

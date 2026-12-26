@@ -159,10 +159,16 @@
       "awalegado.core": {
         "type": "Project"
       },
+      "awalegado.paging": {
+        "type": "Project",
+        "dependencies": {
+          "AwAUI.UI": "[0.3.8, 0.3.8]"
+        }
+      },
       "awalegado.verification": {
         "type": "Project",
         "dependencies": {
-          "AwALegado.Core": "[1.0.0, )",
+          "AwALegado.Core": "[0.5.2, )",
           "AwAUI.WebView": "[0.3.8, 0.3.8]"
         }
       }

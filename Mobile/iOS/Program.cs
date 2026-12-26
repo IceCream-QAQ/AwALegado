@@ -1,9 +1,12 @@
 using System;
 using AwAUI.iOS;
+using AwAUI.Platform;
 using AwAUI.UI;
 using AwAUI.WebView;
 using AwAUI.WebView.iOS;
 using UIKit;
+using Foundation;
+using System.IO;
 
 namespace AwALegado.Mobile;
 
@@ -18,6 +21,11 @@ internal static class Program
             .Run(args, context =>
             {
                 var home = new awalegado.Home(false, new KeychainLoginStore());
+                var settings = home.readingOptions();
+                settings.Buttons = new IosVolumeButtons();
+                var directories = NSFileManager.DefaultManager.GetUrls(NSSearchPathDirectory.ApplicationSupportDirectory, NSSearchPathDomain.User);
+                if (directories is { Length: > 0 } && directories[0].Path is { } dir)
+                    settings.Store = new JsonFilePreferencesStore(Path.Combine(dir, "reader.json"));
                 if (context.Platform is IosPlatform { CurrentWindow: { } window })
                     AttachBackGesture(window.View, home);
                 return home;

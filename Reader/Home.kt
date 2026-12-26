@@ -9,6 +9,7 @@ import AwAUI.UI.Role
 import System.OperatingSystem
 import System.Exception
 import Legado.*
+import Legado.Paging.ReadingSettings
 import Legado.Verification.CapView
 import Legado.Verification.PlatformLoginStore
 import Legado.Verification.SiteLoginView
@@ -45,6 +46,8 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     private var busy by state("")
     private var message by state("")
     private var reader: Reading? = null
+    private val readingSettings = ReadingSettings()
+    fun readingOptions(): ReadingSettings = readingSettings
     private var screen by state("connect")
     private var session: Session? = null
     private var shelf by state(emptyArray<Book>())
@@ -66,6 +69,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
 
     override fun onAppear() {
         val root = checkNotNull(Root)
+        readingSettings.Load(root.Platform.Preferences, isolated)
         appearance.attach(root)
         val stopMeasuring = viewport.observe(root)
         // Navigation works even if a panel just removed the focused control.
@@ -642,7 +646,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         connection.Open(book.Id, { detail, page ->
             busy = ""
             // Keep the mounted instance for native requests, independent of focus.
-            reader = Reading(appearance, viewport, connection, detail, page) { updated ->
+            reader = Reading(appearance, viewport, connection, detail, page, readingSettings) { updated ->
                 shelf = shelf.map { if (it.Id == updated.Id) updated else it }.toTypedArray()
                 reader = null
                 screen = "shelf"

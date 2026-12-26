@@ -101,6 +101,84 @@ internal class ResizeChecks(
         check(secret.IsFocused)
     }
 
+    fun pageTurns() {
+        val article = get("article")
+        val scroll = checkNotNull(article.ScrollController)
+        val portrait = Size(390f, 844f)
+        resize(portrait)
+        fun point(x: Float, y: Float = 0.64f): Point {
+            val r = article.BoundingRect
+            return Point(r.Left + r.Width * x, r.Top + r.Height * y)
+        }
+        fun press(x: Float, y: Float = 0.64f) {
+            touch(RawPointerEventType.Down, point(x, y))
+            touch(RawPointerEventType.Up, point(x, y))
+            repeat(3) { pump() }
+        }
+        fun drag(from: Float, to: Float, snapshot: String) {
+            touch(RawPointerEventType.Down, point(from))
+            for (i in 1..6) touch(RawPointerEventType.Move, point(from + (to - from) * i / 6f))
+            if (snapshot.isNotEmpty()) saveFrame(host, "$prefix-$snapshot.png")
+            touch(RawPointerEventType.Up, point(to))
+            repeat(4) { pump() }
+        }
+        tap("typeset")
+        visible("tap-turn")
+        saveFrame(host, "$prefix-settings.png")
+        tap("tap-turn")
+        tap("turn-curl")
+        tap("close-settings")
+        press(0.85f)
+        check(scroll.OffsetY < 1.0) { "Disabled tap moved the article" }
+        for (mode in listOf("curl", "cover", "slide")) {
+            if (mode != "curl") {
+                tap("typeset")
+                tap("turn-$mode")
+                tap("close-settings")
+            }
+            drag(0.81f, 0.4f, mode)
+            val y = scroll.OffsetY
+            check(y in 100.0..scroll.ViewportSize.Height.toDouble()) { "$mode did not turn one page: $y" }
+            if (mode == "curl") {
+                resize(Size(844f, 390f))
+                tap("typeset")
+                visible("tap-turn")
+                visible("turn-slide")
+                tap("close-settings")
+                resize(portrait)
+                check(abs(scroll.OffsetY - y) < 2) { "Rotation lost the page: $y -> ${scroll.OffsetY}" }
+            }
+            drag(0.12f, 0.62f, "")
+            check(scroll.OffsetY < 1.0) { "Reverse $mode failed: ${scroll.OffsetY}" }
+        }
+        tap("typeset")
+        tap("tap-turn")
+        tap("close-settings")
+        press(.5f)
+        check(scroll.OffsetY < 1.0)
+        press(.84f)
+        check(scroll.OffsetY > 0.0)
+        // Tap near the foot, including the blank area of a partial last page.
+        var count = 1
+        while (count < 10 && get("position").TextContent.contains("第 1 /")) {
+            val old = scroll.OffsetY
+            press(.98f, .94f)
+            check(scroll.OffsetY > old) { "Bottom tap did not advance at $old" }
+            count++
+        }
+        check(get("position").TextContent.contains("第 2 /"))
+        press(.02f)
+        check(get("position").TextContent.contains("第 1 /"))
+        repeat(count - 1) { press(.02f) }
+        check(scroll.OffsetY < 1.0)
+        tap("typeset")
+        tap("turn-vertical")
+        tap("close-settings")
+        check(get("article") === article)
+        resize(original)
+        println("PASS page gestures, mode changes, rotation and tap settings")
+    }
+
     fun reading() {
         val article = get("article")
         val scroll = checkNotNull(article.ScrollController)

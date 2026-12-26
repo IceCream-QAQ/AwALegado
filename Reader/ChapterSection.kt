@@ -47,7 +47,7 @@ internal class ChapterSection(
                             if (discussion.has(para.Number)) discussion.badge(this, para.Number, para.Text, prefix)
                         }.width(55).fixed().css("justify-content:flex-end")
                     }
-                }.fillWidth().fixed().css("align-items:flex-end;margin-bottom:${fontPx / 2}px")
+                }.classes("paragraph-row").fillWidth().fixed().css("align-items:flex-end;margin-bottom:${fontPx / 2}px")
             }
             if (page.AuthorText.isNotBlank() || discussion.has(-3)) {
                 VStack(6) {

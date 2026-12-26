@@ -7,7 +7,9 @@ using AwAUI.Platform;
 using AwAUI.UI;
 using AwAUI.WebView;
 using AwAUI.WebView.Android;
+using Legado.Paging;
 using System;
+using System.IO;
 
 namespace AwALegado.Mobile;
 
@@ -18,8 +20,10 @@ namespace AwALegado.Mobile;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
         ConfigChanges.KeyboardHidden | ConfigChanges.SmallestScreenSize |
         ConfigChanges.ScreenLayout | ConfigChanges.UiMode | ConfigChanges.FontScale)]
-public sealed class MainActivity : AwAUIActivity
+public sealed class MainActivity : AwAUIActivity, IVolumeButtons
 {
+    private Func<bool, bool>? page;
+    private bool volumeUp, volumeDown;
     private IBackButtonService? back;
     private awalegado.Home? home;
     private Surface? renderingSurface;
@@ -53,11 +57,36 @@ public sealed class MainActivity : AwAUIActivity
         // Retain its managed peer across collections during cold-start login.
         renderingSurface = (context.Platform as AndroidPlatform)?.CurrentWindow?.View.Holder?.Surface;
         home = new awalegado.Home(false, new AndroidLoginStore(ApplicationContext ?? this));
+        var settings = home.readingOptions();
+        settings.Buttons = this;
+        if (FilesDir?.AbsolutePath is { } dir)
+            settings.Store = new JsonFilePreferencesStore(Path.Combine(dir, "reader.json"));
         // AwAUI routes both the legacy button and Android 13+ committed
         // back gestures here. A second dispatcher would pop two levels.
         back = context.Platform.GetService<IBackButtonService>();
         if (back != null) back.BackRequested += OnSystemBack;
         return home;
+    }
+
+    void IVolumeButtons.Listen(Func<bool, bool>? handler) => page = handler;
+
+    public override bool DispatchKeyEvent(Android.Views.KeyEvent? e)
+    {
+        if (e is { KeyCode: Keycode.VolumeUp or Keycode.VolumeDown })
+        {
+            bool next = e.KeyCode == Keycode.VolumeDown;
+            ref bool handled = ref (next ? ref volumeDown : ref volumeUp);
+            if (e.Action == KeyEventActions.Down && e.RepeatCount == 0)
+                handled = HasWindowFocus && page?.Invoke(next) == true;
+            // Consume both halves of the same press, even if the reader closed
+            // between them. Do not turn a second page for a key repeat.
+            if (handled)
+            {
+                if (e.Action == KeyEventActions.Up) handled = false;
+                return true;
+            }
+        }
+        return base.DispatchKeyEvent(e);
     }
 
     private void OnSystemBack()
@@ -69,6 +98,7 @@ public sealed class MainActivity : AwAUIActivity
 
     protected override void OnDestroy()
     {
+        page = null;
         if (back != null) back.BackRequested -= OnSystemBack;
         back = null;
         home = null;

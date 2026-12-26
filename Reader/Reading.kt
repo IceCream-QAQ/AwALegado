@@ -9,6 +9,8 @@ import Legado.Book
 import Legado.Detail
 import Legado.Page
 import Legado.Session
+import Legado.Paging.PageTurns
+import Legado.Paging.ReadingSettings
 import System.Exception
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
@@ -21,6 +23,7 @@ internal class Reading(
     private val session: Session,
     private val detail: Detail,
     initial: Page,
+    private val settings: ReadingSettings,
     private val back: (Book) -> Unit
 ) : View() {
     private val book = detail.Book
@@ -41,6 +44,10 @@ internal class Reading(
     private var pinnedToc by state(true)
     private var compactToc by state(false)
     private var showType by state(false)
+    private var turnMode by state(settings.Mode)
+    private var tapTurn by state(settings.Tap)
+    private var volumeTurn by state(settings.Volume)
+    private val paged get() = turnMode != "vertical"
     private var showToc: Boolean
         get() = if (viewport.dockToc) pinnedToc else compactToc
         set(value) { if (viewport.dockToc) pinnedToc = value else compactToc = value }
@@ -54,6 +61,11 @@ internal class Reading(
     private var fontPx by state(20)
     private var song by state(true)
     private val scroll = scrollController().apply { ScrollAnchoring = false }
+    private val turns = PageTurns(scroll, settings) { forward ->
+        if (!loading && !leaving && !covered && !showType)
+            go(if (forward) page.Next else page.Previous, !forward)
+    }
+    private val settingsScroll = scrollController()
     private val tocScroll = scrollController()
     private val currentRow = ref()
     private val paper = ref()
@@ -68,12 +80,13 @@ internal class Reading(
 
     override fun onDisappear() {
         releaseLayout()
+        turns.Dispose()
         session.Cancel()
         for (part in sections) part.discussion.dispose()
     }
 
     override fun onAppear() {
-        val pref = Root?.Platform?.Preferences
+        val pref = settings.Store
         if (pref != null && pref.IsSupported) {
             try {
                 fontPx = pref.GetInt("AwALegado.size", 20).coerceIn(15, 30)
@@ -87,9 +100,16 @@ internal class Reading(
         // then a side panel docking). Anchor on the actual reading surface.
         var width = scroll.ViewportSize.Width
         var height = scroll.ViewportSize.Height
+        var measured = current
+        var chapterHeight = current.height
         val listener = root.LayoutCompleted.subscribe {
             val size = scroll.ViewportSize
-            if (size.Width > 0 && size.Height > 0 && (size.Width != width || size.Height != height)) {
+            // After a rotation the text insets can reflow one layout later
+            // than the scroll viewport. Snap again using the final line boxes.
+            val reflow = paged && measured === current && kotlin.math.abs(current.height - chapterHeight) > 1.0
+            measured = current
+            chapterHeight = current.height
+            if (size.Width > 0 && size.Height > 0 && (size.Width != width || size.Height != height || reflow)) {
                 width = size.Width
                 height = size.Height
                 locatePage(false)
@@ -123,7 +143,7 @@ internal class Reading(
         fontPx = size.coerceIn(15, 30)
         song = serif
         locatePage(false)
-        val pref = Root?.Platform?.Preferences ?: return
+        val pref = settings.Store ?: return
         if (!pref.IsSupported) return
         try {
             pref.SetInt("AwALegado.size", fontPx)
@@ -141,12 +161,41 @@ internal class Reading(
         if (tocVisible && row != null) tocScroll.scrollIntoView(row, ScrollAlignment.Nearest)
     }
 
-    private fun locatePage(focus: Boolean) {
+    private fun syncTurns() {
+        val active = !leaving && !loading && !covered && !showType && !discussion.visible && problem.isEmpty()
+        turns.Sync(active, appearance.dark, fontPx * 18 / 10)
+    }
+
+    private fun configureTurns(mode: String = turnMode, tap: Boolean = tapTurn, volume: Boolean = volumeTurn) {
+        val changed = mode != turnMode
+        if (!settings.Save(mode, tap, volume)) problem = "本次翻页设置只在当前会话有效。"
+        turnMode = settings.Mode
+        tapTurn = settings.Tap
+        volumeTurn = settings.Volume
+        if (changed) {
+            scroll.Stop()
+            locatePage(false)
+        }
+    }
+
+    private fun toggleSettings() {
+        if (!showType) {
+            discussion.close()
+            compactToc = false
+            turns.Cancel()
+        }
+        showType = !showType
+        if (!showType) paper.Current?.Focus()
+    }
+
+    private fun locatePage(focus: Boolean, fromEnd: Boolean = false) {
         aligning = true
         Root?.RequestAfterLayout {
             if (IsMounted && !leaving) {
-                val wanted = start(current) + pos / 10000.0 * current.height
+                syncTurns()
                 val limit = scroll.MaxOffset.Y.toDouble()
+                val anchor = if (fromEnd) limit else start(current) + pos / 10000.0 * current.height
+                val wanted = turns.Align(anchor, fromEnd)
                 // Saved near the foot of a chapter? The following chapter may
                 // still be loading. Finish restoring once it adds enough space.
                 restoring = wanted > limit + 0.5 && sections.last().page.Next >= 0
@@ -154,6 +203,8 @@ internal class Reading(
                 if (kotlin.math.abs(target - scroll.OffsetY) > 0.1) scroll.JumpTo(0.0, target)
                 lastY = scroll.OffsetY
                 aligning = false
+                if (fromEnd && current.height > 0)
+                    record(((lastY - start(current)) * 10000 / current.height).toInt().coerceIn(0, 10000), true)
                 if (focus && !covered) paper.Current?.Focus()
                 followToc()
                 checkAhead()
@@ -174,7 +225,8 @@ internal class Reading(
         restoring = false
         // Match Legado's scrolling reader: switch at the top reading line,
         // but express position as the viewport top within just that chapter.
-        val here = sections.lastOrNull { it.height > 0 && start(it) <= y + 60.0 } ?: return
+        val line = y + if (paged) 0.5 else 60.0
+        val here = sections.lastOrNull { it.height > 0 && start(it) <= line } ?: return
         val location = ((y - start(here)) * 10000.0 / here.height + 0.5).toInt().coerceIn(0, 10000)
         if (current !== here) {
             current = here
@@ -248,7 +300,7 @@ internal class Reading(
         })
     }
 
-    private fun jump(target: ChapterSection) {
+    private fun jump(target: ChapterSection, fromEnd: Boolean = false) {
         problem = ""
         compactToc = false
         loading = false
@@ -256,15 +308,17 @@ internal class Reading(
         current = target
         tocPage = page.Index / tocSize
         needle = ""
-        if (changed || pos != 0) record(0, true)
+        if (!fromEnd && (changed || pos != 0)) record(0, true)
         panel?.discussion?.close()
-        locatePage(true)
+        locatePage(true, fromEnd)
     }
 
-    private fun go(index: Int) {
+    private fun go(index: Int, fromEnd: Boolean = false) {
         if (index < 0 || loading || leaving) return
+        turns.Cancel()
+        showType = false
         val cached = sections.firstOrNull { it.page.Index == index }
-        if (cached != null) { jump(cached); return }
+        if (cached != null) { jump(cached, fromEnd); return }
         problem = ""
         loading = true
         // A click on Next while read-ahead is running reuses its response.
@@ -278,7 +332,7 @@ internal class Reading(
                 sections = listOf(target)
                 tailError = ""
                 target.discussion.attach(received)
-                jump(target)
+                jump(target, fromEnd)
             }
         }, { reason -> problem = reason; loading = false })
     }
@@ -320,7 +374,7 @@ internal class Reading(
             loading -> cancelLoad()
             problem.isNotEmpty() -> problem = ""
             discussion.visible -> discussion.back()
-            compact && showType -> showType = false
+            showType -> toggleSettings()
             tocVisible && needle.isNotEmpty() -> {
                 needle = ""
                 tocPage = page.Index / tocSize
@@ -345,18 +399,19 @@ internal class Reading(
                 PhysicalKey.KeyS -> if ((event.Modifiers and KeyModifiers.Control) != KeyModifiers.None) toggleToc() else return
                 else -> return
             }
-        } else if (filter.Current?.IsFocused == true || covered || event.Modifiers != KeyModifiers.None) return
+        } else if (filter.Current?.IsFocused == true || covered || showType || event.Modifiers != KeyModifiers.None) return
         else when (event.Key) {
-            "ArrowRight" -> go(page.Next)
-            "ArrowLeft" -> go(page.Previous)
-            "PageDown" -> scroll.scrollTo(scroll.OffsetY + scroll.ViewportSize.Height * 0.85)
-            "PageUp" -> scroll.scrollTo(scroll.OffsetY - scroll.ViewportSize.Height * 0.85)
+            "ArrowRight" -> if (paged) turns.Turn(true) else go(page.Next)
+            "ArrowLeft" -> if (paged) turns.Turn(false) else go(page.Previous)
+            "PageDown" -> turns.Turn(true)
+            "PageUp" -> turns.Turn(false)
             else -> return
         }
         event.PreventDefault()
     }
 
     private fun toggleDiscussion() {
+        showType = false
         if (discussion.visible) discussion.close()
         else if (discussion.failure.isNotBlank()) discussion.retrySummary()
         else discussion.open(if (!discussion.has(-1) && discussion.has(-2)) -2 else -1, page.Title)
@@ -398,16 +453,111 @@ internal class Reading(
                     .disabled { !discussion.ready && discussion.failure.isEmpty() || loading }
                 if (!compact) divider()
             }
-            if (compact) Button("Aa") {
-                discussion.close()
-                compactToc = false
-                showType = !showType
-            }.size(48).fontSize(18).classes("quiet").pressed(showType).id("typeset").accessibilityLabel("阅读排版")
-            else typeControls()
+            if (compact) Button("Aa") { toggleSettings() }.size(48).fontSize(18).classes("quiet")
+                .pressed(showType).id("typeset").accessibilityLabel("阅读设置")
+            else {
+                typeControls()
+                symbol("settings", "阅读设置") { toggleSettings() }.id("reading-settings").pressed(showType)
+            }
         }.toolbar("阅读工具").key("reader-bar")
-        if (compact && showType) HStack(4) {
-            typeControls()
-        }.toolbar("阅读排版").key("typography").css("justify-content:space-evenly;height:60px")
+    }
+
+    private fun UiScope.settingsWindow() {
+        val landscape = compact && viewport.width >= 680 && viewport.height < 500
+        val panelWidth = if (landscape) 740 else 384
+        val inset = if (viewport.width < 350) 10 else 16
+        val panelHeight = when {
+            landscape -> 225
+            !compact -> 318
+            System.OperatingSystem.IsIOS() -> 444
+            else -> 420
+        }
+        VStack {
+            Button("") { toggleSettings() }.id("dismiss-settings").accessibilityLabel("关闭阅读设置")
+                .css("position:absolute;left:0;top:0;width:100%;height:100%;background-color:#00000030;border-radius:0")
+            ScrollView(settingsScroll) {
+                HStack {
+                    Text("阅读设置").classes("heading")
+                    Spacer()
+                    if (landscape) typeControls()
+                    symbol("x", "关闭阅读设置") { toggleSettings() }.id("close-settings")
+                }.fillWidth().fixed()
+                if (landscape) HStack(24) {
+                    VStack { turnChoices() }.expanded()
+                    VStack { turnSwitches() }.expanded()
+                }.fillWidth().fixed().css("margin-top:8px")
+                else {
+                    if (compact) HStack(3) { typeControls() }.fillWidth().fixed().css("justify-content:space-between;margin:3px 0 16px")
+                    turnChoices()
+                    VStack {}.height(1).fillWidth().classes("rule").fixed()
+                    turnSwitches()
+                }
+            }.id("settings-panel").classes("settingsPanel").fixed().fillWidth()
+                .height(panelHeight)
+                .css("max-height:100%;max-width:${panelWidth}px;padding:8px ${inset}px 12px")
+                .configureElement { it.Role = Role.Dialog; it.AriaLabel = "阅读设置" }
+        }.key("settings-window").fillWidth().fillHeight().css("position:absolute;top:0;left:0;z-index:5")
+            .css(if (compact) "align-items:center;padding:6px" else "align-items:flex-end;padding:10px 18px")
+    }
+
+    private fun UiScope.turnChoices() {
+        Text("翻页方式").classes("label").css("margin:7px 0 10px")
+        HStack(6) {
+            turnChoice("curl", "仿真", "book-open")
+            turnChoice("cover", "左右", "layers")
+            turnChoice("vertical", "上下", "arrow-down-up")
+            turnChoice("slide", "平移", "move-horizontal")
+        }.fixed().fillWidth()
+        Text(when (turnMode) {
+            "curl" -> "横向滑动，像翻纸书一样卷起书页"
+            "cover" -> "横向滑动，当前页覆盖在下一页上"
+            "slide" -> "横向滑动，两页同步平移"
+            else -> "上下连续滚动，自动衔接下一章"
+        }).classes("hint").fixed().css("margin:10px 0 14px")
+    }
+
+    private fun UiScope.turnSwitches() {
+        turnSwitch("tap-turn", "点击屏幕翻页", "点左侧上一页，点右侧下一页", tapTurn, true) {
+            configureTurns(tap = !tapTurn)
+        }
+        val volumeHint = when {
+            !settings.HasButtons -> "此设备可用 Page Up / Page Down"
+            System.OperatingSystem.IsIOS() -> "增大上一页，减小下一页。随系统音量变化，达到上下限时无效。"
+            else -> "音量＋上一页，音量－下一页"
+        }
+        turnSwitch("volume-turn", "音量键翻页", volumeHint, settings.HasButtons && volumeTurn, settings.HasButtons) {
+            configureTurns(volume = !volumeTurn)
+        }
+    }
+
+    private fun UiScope.turnChoice(value: String, label: String, icon: String) {
+        val selected = turnMode == value
+        Button(action = { configureTurns(mode = value) }) {
+            VStack(6) {
+                Icon(icon).size(19)
+                Text(label).fontSize(14)
+            }.css("align-items:center")
+        }.expanded().classes(if (selected) "turnChoice selected" else "turnChoice")
+            .id("turn-$value").pressed(selected).accessibilityLabel(label)
+    }
+
+    private fun UiScope.turnSwitch(id: String, title: String, hint: String, enabled: Boolean,
+                                   available: Boolean, toggle: () -> Unit) {
+        Button(action = toggle) {
+            HStack(10) {
+                VStack(3) {
+                    Text(title).fontSize(15)
+                    Text(hint).classes("hint").fillWidth()
+                }.expanded().css("min-width:0")
+                HStack {
+                    VStack {}.size(18).cornerRadius(9).classes("switchKnob")
+                }.fixed().classes(if (enabled) "switchTrack checked" else "switchTrack")
+            }.fillWidth().css("align-items:center")
+        }.id(id).classes("turnOption").fillWidth().disabled { !available }
+            .accessibilityLabel(title).configureElement {
+                it.Role = Role.Switch
+                it.Attributes["aria-checked"] = enabled.toString()
+            }
     }
 
     private fun UiScope.contents() {
@@ -466,7 +616,11 @@ internal class Reading(
         ScrollView(scroll) {
             val width = pageWidth
             for (part in sections) part.article(this, part === current, song, fontPx, width)
-            if (tailError.isNotEmpty()) {
+            if (paged) {
+                // Let the final partial page reach the top without clipping or
+                // repeating the end of the previous page.
+                VStack {}.fillHeight().fixed().key("page-tail")
+            } else if (tailError.isNotEmpty()) {
                 HStack(10) {
                     Icon("circle-alert").size(15)
                     Text("下一章加载失败　$tailError").classes("note").expanded().single()
@@ -479,7 +633,8 @@ internal class Reading(
             }
         }.id("article").ref(paper).expanded().fillWidth().key("article")
             .css("align-items:center;min-height:0;min-width:0;outline:none")
-            .configureElement { it.TabIndex = 0; it.AriaLabel = "章节正文" }.onScroll { moved() }
+            .css(if (paged) "touch-action:pan-x" else "")
+            .configureElement { it.TabIndex = 0; it.AriaLabel = "章节正文"; turns.Configure(it) }.onScroll { moved() }
     }
 
     private fun UiScope.footer() {
@@ -521,6 +676,7 @@ internal class Reading(
             item("放大文字", "Meta+=", fontPx < 30) { adjust(size = fontPx + 1) }
             item("缩小文字", "Meta+-", fontPx > 15) { adjust(size = fontPx - 1) }
             item("默认字号", "Meta+0") { adjust(size = 20) }
+            item("阅读设置…") { toggleSettings() }
         }) {
             group("阅读") {
                 item("返回书架") { returnToShelf() }
@@ -533,6 +689,7 @@ internal class Reading(
 
     override fun body() = ui {
         effect(appearance.mode, page.Index, fontPx, tocVisible, loading, discussion.visible) { menus() }
+        effect(turnMode, volumeTurn, showType, covered, discussion.visible, loading, leaving, problem, appearance.dark, fontPx) { syncTurns() }
         VStack {
             readerToolbar()
             if (problem.isNotEmpty() || saveError.isNotEmpty() || loading || leaving) {
@@ -556,11 +713,15 @@ internal class Reading(
             HStack {
                 if (tocVisible && viewport.dockToc) contents()
                 VStack {
-                    article()
+                    VStack {
+                        article()
+                        if (paged) node(turns.Layer())
+                    }.expanded().fillWidth().css("min-height:0;overflow:hidden;position:relative")
                     footer()
                 }.key("reading-pane").expanded().fillHeight().css("min-width:0").covered(covered)
                 if (tocVisible && !viewport.dockToc) contents()
                 if (discussion.visible) discussion.panel(this, viewport)
+                if (showType) settingsWindow()
             }.key("reading-body").expanded().css("min-height:0;align-items:stretch;position:relative")
         }.screen(appearance, viewport).onKeyDown { keyPress(it) }
     }

@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="Core/AwALegado.Core.csproj" />
   <Project Path="Verification/AwALegado.Verification.csproj" />
+  <Project Path="Paging/AwALegado.Paging.csproj" />
   <Project Path="Reader/AwALegado.Reader.csproj" />
   <Project Path="Host/AwALegado.Host.csproj" />
   <Project Path="Desktop/AwALegado.csproj" />

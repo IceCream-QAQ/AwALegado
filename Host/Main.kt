@@ -474,6 +474,7 @@ private fun preview(args: Array<String>) {
         if (live) check(find("comments") == null) // local TXT
         saveFrame(host, "$prefix-reading.png")
         resize?.reading()
+        resize?.pageTurns()
         val paper = checkNotNull(find("article"))
         if (find("typeset") != null) {
             click("typeset")
