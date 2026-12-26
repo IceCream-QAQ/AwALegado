@@ -7,6 +7,7 @@ using AwAUI.Platform;
 using AwAUI.UI;
 using AwAUI.WebView;
 using AwAUI.WebView.Android;
+using System;
 
 namespace AwALegado.Mobile;
 
@@ -21,16 +22,36 @@ public sealed class MainActivity : AwAUIActivity
 {
     private IBackButtonService? back;
     private awalegado.Home? home;
+    private Surface? renderingSurface;
 
     protected override void Configure(AndroidAppBuilder builder)
     {
         AppTheme.Use(AppTheme.None);
         WebViewRegistry.RegisterDefault(new AndroidWebViewBackend());
         builder.UseStyleSheet(awalegado.StyleKt.styles);
+        builder.ConfigureHost(host =>
+        {
+            // Gboard can send password-row digits as key events rather than
+            // CommitText. AwAUI 0.3.8 omits text for these with an active IME.
+            var input = host.Root.Input;
+            input.PreviewKeyDown += e =>
+            {
+                if (e.DefaultPrevented || e.IsComposing || e.Modifiers != KeyModifiers.None ||
+                    e.Key is not [>= '0' and <= '9'] ||
+                    input.ActiveTextInputElement is not { IsPassword: true, IsComposing: false, ReadOnly: false })
+                    return;
+                e.PreventDefault();
+                e.StopPropagation();
+                input.DispatchTextInput(e.Key);
+            };
+        });
     }
 
     protected override Node CreateMainView(AppHostContext context)
     {
+        // AndroidWindow passes a borrowed JNI handle to ANativeWindow_fromSurface.
+        // Retain its managed peer across collections during cold-start login.
+        renderingSurface = (context.Platform as AndroidPlatform)?.CurrentWindow?.View.Holder?.Surface;
         home = new awalegado.Home(false, new AndroidLoginStore(ApplicationContext ?? this));
         // AwAUI routes both the legacy button and Android 13+ committed
         // back gestures here. A second dispatcher would pop two levels.
@@ -52,5 +73,7 @@ public sealed class MainActivity : AwAUIActivity
         back = null;
         home = null;
         base.OnDestroy();
+        GC.KeepAlive(renderingSurface);
+        renderingSurface = null;
     }
 }
