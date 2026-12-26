@@ -5,7 +5,7 @@ import Legado.*
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
-// Replaced on every chapter change, even when a request is still running.
+// Each mounted chapter owns its summary, reply thread and request lifetime.
 internal class Discussion(private val session: Session, private val book: Book, private val reflow: () -> Unit) {
     private var requests: ChapterReviews? = null
     private var summary by state<ReviewSummary?>(null)
@@ -111,7 +111,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
         else -> "第 $number 段"
     }
 
-    fun badge(scope: UiScope, number: Int, text: String) = with(scope) {
+    fun badge(scope: UiScope, number: Int, text: String, prefix: String) = with(scope) {
         val n = count(number)
         Button(action = { open(number, text) }) {
             HStack(4) {
@@ -120,7 +120,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
                 if (n > 0) Text(if (n > 999) "999+" else "$n").fontSize(12)
             }
         }.classes(if (number == para) "comment selectedComment" else "comment")
-            .id("review-$number").accessibilityLabel("${caption(number)}，$n 条评论")
+            .id("${prefix}review-$number").accessibilityLabel("${caption(number)}，$n 条评论")
             .pressed(number == para)
     }
 
@@ -160,7 +160,8 @@ internal class Discussion(private val session: Session, private val book: Book, 
         }.fillWidth().fixed().css("padding:15px 0;border-bottom:1px solid var(--line)")
     }
 
-    fun panel(scope: UiScope) = with(scope) {
+    fun panel(scope: UiScope, viewport: Viewport) = with(scope) {
+        val overlay = !viewport.dockReviews
         val replying = parent
         val title = if (replying != null) "回复" else caption(para)
         val total = replying?.TotalReplies ?: count(para)
@@ -176,8 +177,10 @@ internal class Discussion(private val session: Session, private val book: Book, 
                 for (target in listOf(-1, -2, -3)) {
                     if (has(target)) {
                         val titleText = if (target == -3) "作家说" else if (target == -2) "章末" else "章评"
-                        Button("$titleText ${count(target)}") { open(target, "") }
+                        val n = count(target)
+                        Button("$titleText " + if (n > 999) "999+" else n.toString()) { open(target, "") }
                             .segment(para == target).expanded().id("switch-$target")
+                            .accessibilityLabel("$titleText，$n 条评论")
                     }
                 }
             }.classes("segments").css("margin-bottom:10px")
@@ -208,7 +211,9 @@ internal class Discussion(private val session: Session, private val book: Book, 
                 } else Text("已显示全部").classes("hint").padding(14).css("text-align:center").fixed().id("comments-end")
             }.expanded().key("thread-$para-${replying != null}")
                 .css("min-height:0;padding-bottom:12px")
-        }.classes("discussion").id("reviews")
+        }.classes(if (overlay) "discussion panel" else "discussion").key("reviews").id("reviews")
+            .css(if (overlay) "width:100%" else "width:${viewport.reviewsWidth}px")
+            .padding(horizontal=if (overlay) ((viewport.width - 560) / 2).coerceAtLeast(16) else 17)
             .configureElement { it.Role = Role.Region; it.AriaLabel = title }
     }
 }

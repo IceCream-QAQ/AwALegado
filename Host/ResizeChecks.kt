@@ -1,0 +1,125 @@
+package awalegado
+
+import AwAUI.Point
+import AwAUI.Size
+import AwAUI.Headless.HeadlessWindow
+import AwAUI.Platform.*
+import AwAUI.UI.UIHost
+import System.TimeSpan
+import awaui.kotlin.hosting.saveFrame
+import kotlin.clr.byref
+import kotlin.math.abs
+
+// Run inside the normal --frames session. Resize the same window so that a
+// lost focus, a remounted article or a detached thread cannot pass unnoticed.
+internal class ResizeChecks(
+    private val host: UIHost, private val window: HeadlessWindow,
+    private val prefix: String, private val pump: () -> Unit
+) {
+    private val original = window.ClientSize
+    private var timestamp = 0
+    private fun get(id: String) = checkNotNull(locate(host.Root.RootElement, id)) { "Missing $id" }
+
+    private fun resize(size: Size, area: Thickness = Thickness.Zero) {
+        window.Resize(size, 1.0)
+        window.SendSafeArea(area)
+        repeat(5) { pump() }
+    }
+
+    private fun visible(id: String) {
+        val node = get(id)
+        val r = node.BoundingRect
+        val size = window.ClientSize
+        val margin = window.SafeAreaInsets
+        check(node.IsVisible && !node.IsInert && r.Left >= margin.Left.toFloat() && r.Top >= margin.Top.toFloat() &&
+            r.Right <= size.Width - margin.Right.toFloat() && r.Bottom <= size.Height - margin.Bottom.toFloat()) {
+            "$id outside safe area in $size at $r"
+        }
+        check(node.IsInclusiveAncestorOf(checkNotNull(host.Root.Input.HitTester?.HitTest(r.Center)))) {
+            "$id obscured in $size"
+        }
+    }
+
+    private fun touch(phase: RawPointerEventType, point: Point) {
+        timestamp += 42
+        var event = RawPointerEvent(phase, PointerType.Touch, 3L, point,
+            if (phase == RawPointerEventType.Move) PointerButtons.None else PointerButtons.Left,
+            if (phase == RawPointerEventType.Up) PointerButtons.None else PointerButtons.Left,
+            KeyModifiers.None, TimeSpan.FromMilliseconds(timestamp.toDouble()), 1f, 0f, 0f, false)
+        window.SendPointer(byref(event))
+        pump()
+    }
+
+    private fun tap(id: String) {
+        visible(id)
+        val point = get(id).BoundingRect.Center
+        touch(RawPointerEventType.Down, point)
+        touch(RawPointerEventType.Up, point)
+        repeat(3) { pump() }
+    }
+
+    fun focusedField() {
+        val secret = get("secret")
+        resize(Size(320f, 320f))
+        visible("secret")
+        check(get("secret") === secret && secret.IsFocused)
+        resize(original)
+        visible("secret")
+        check(secret.IsFocused)
+    }
+
+    fun reading() {
+        val article = get("article")
+        val scroll = checkNotNull(article.ScrollController)
+        val portrait = Size(390f, 844f)
+        val bars = Thickness(0.0, 47.0, 0.0, 34.0)
+        resize(portrait, bars)
+        for (id in listOf("toc", "comments", "typeset", "next")) {
+            visible(id)
+            val box = get(id).BoundingRect
+            check(box.Width >= 44f && box.Height >= 44f)
+        }
+        tap("toc")
+        check(article.IsInert)
+        visible("chapter-search")
+        saveFrame(host, "$prefix-phone-toc.png")
+        tap("close-toc")
+        tap("typeset")
+        visible("night")
+        visible("larger")
+        tap("typeset")
+        val center = article.BoundingRect.Center
+        touch(RawPointerEventType.Down, center)
+        for (step in 1..10) touch(RawPointerEventType.Move, Point(center.X, center.Y - step * 10))
+        touch(RawPointerEventType.Up, Point(center.X, center.Y - 100))
+        repeat(8) { pump() }
+        val offset = scroll.OffsetY
+        check(offset > 30.0)
+        tap("review-2")
+        check(article.IsInert)
+        val thread = get("reviews")
+        resize(Size(1440f, 900f))
+        check(thread === get("reviews") && !article.IsInert)
+        check(get("chapters").BoundingRect.Right <= article.BoundingRect.Left &&
+            article.BoundingRect.Right <= thread.BoundingRect.Left)
+        saveFrame(host, "$prefix-wide-reviews.png")
+        resize(Size(844f, 390f), Thickness(47.0, 0.0, 47.0, 21.0))
+        check(get("reviews") === thread)
+        tap("close-reviews")
+        visible("back")
+        visible("next")
+        saveFrame(host, "$prefix-landscape.png")
+        resize(Size(768f, 1024f))
+        visible("chapter-search")
+        check(get("chapters").BoundingRect.Right <= article.BoundingRect.Left)
+        resize(portrait, bars)
+        check(get("article") === article && abs(scroll.OffsetY - offset) < 2.0) {
+            "Resize lost the reading position $offset -> ${scroll.OffsetY}"
+        }
+        resize(original)
+        scroll.JumpTo(0.0, 0.0)
+        pump()
+        pump()
+        println("PASS touch, safe areas, input focus, responsive panels and reading position on resize")
+    }
+}

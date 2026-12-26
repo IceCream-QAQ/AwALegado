@@ -21,7 +21,9 @@ private val hills = artwork(430, 166, """
     """<path opacity=".38" d="M${15+i*3} 171 C155 ${a+10} 172 ${b-30} 258 ${a-2} S375 ${b-30} 451 ${b-56}"/>"""
 } + "</g>")
 
-internal fun UiScope.landscape() { Icon(hills).width(430).height(166).classes("secondary") }
+internal fun UiScope.landscape(width: Int) {
+    Icon(hills).width(width).height(width * 166 / 430).classes("secondary").css("align-self:end")
+}
 
 private fun cover(body: String) = artwork(120, 170, body + """
     <path fill="#000000" opacity=".11" d="M0 0 H5 V170 H0Z"/>
@@ -68,16 +70,15 @@ private val jackets = listOf(
         <g fill="#eeeeee"><circle cx="78" cy="72" r="10"/><circle cx="92" cy="71" r="9"/><circle cx="84" cy="60" r="9"/></g><circle cx="84" cy="69" r="6" fill="#8f8f8f"/>""")
 )
 
-internal fun UiScope.jacket(id: Long, name: String, mini: Boolean = false) {
+internal fun UiScope.jacket(id: Long, name: String, w: Int, mini: Boolean = false) {
     val slot = ((id - 1) % jackets.size).toInt()
-    val w = if (mini) 26 else 112
-    val h = if (mini) 37 else 159
+    val h = (w * 17 + 6) / 12
     ZStack(Alignment.top) {
         Icon(jackets[slot]).width(w).height(h)
         if (!mini) {
             Text(if (name.length > 10) name.take(9) + "…" else name).classes("serif").bold()
-                .fontSize(if (name.length > 5) 14 else 16).width(88)
-                .css("text-align:center;margin-top:22px;line-height:20px")
+                .fontSize(if (name.length > 5) (w / 8).coerceIn(12, 15) else (w / 7).coerceIn(13, 17)).width(w * 4 / 5)
+                .css("text-align:center;margin-top:${w / 5}px;line-height:20px")
                 .foregroundColor(Color(if (slot % 2 == 0) "#171717" else "#ffffff"))
         }
     }.width(w).height(h).fixed().css(if (mini) "border-radius:2px;overflow:hidden" else

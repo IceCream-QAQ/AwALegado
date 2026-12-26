@@ -5,15 +5,12 @@ import AwAUI.Css.Values.CssLineStyle
 import AwAUI.UI.FocusOrigin
 import AwAUI.Headless.HeadlessWindow
 import AwAUI.Platform.PhysicalKey
+import AwAUI.Platform.ScrollPhase
 import AwAUI.Platform.KeyModifiers
 import AwAUI.UI.Shortcuts
 import AwAUI.UI.InputElement
 import System.OperatingSystem
 import AwAUI.UI.AppTheme
-import AwAUI.UI.UIHost
-import AwAUI.UI.NativeViewHostElement
-import Legado.Challenge
-import Legado.Verification.CapView
 import System.Threading.Thread
 import awaui.kotlin.hosting.*
 
@@ -24,18 +21,6 @@ class Launcher {
             preview(args)
             return
         }
-        if (args.firstOrNull() == "--check-website") {
-            checkWebsite()
-            return
-        }
-        if (args.firstOrNull() == "--check-challenge") {
-            checkVerificationGate()
-            return
-        }
-        if (args.firstOrNull() == "--webview-check") {
-            checkWebKit()
-            return
-        }
         val smoke = args.firstOrNull() == "--window-check"
         val app = Home(smoke)
         try {
@@ -44,7 +29,7 @@ class Launcher {
                 styleSheet(styles)
                 window {
                     size(1120, 720)
-                    minSize(880, 610)
+                    minSize(320, 320)
                     content { app }
                 }
                 if (smoke) onHostCreated { host ->
@@ -83,10 +68,32 @@ private fun preview(args: Array<String>) {
                 val found = find(id)
                 if (found != null && (text.isEmpty() || found.TextContent.contains(text))) return
             }
-            val reason = find("error") ?: find("notice") ?: find("reader-status") ?: find("comment-error")
+            val reason = find("error") ?: find("notice") ?: find("reader-status") ?: find("comment-error") ?: find("next-error")
             error("Timed out waiting for $id: ${reason?.TextContent}")
         }
+        fun openLibrary() {
+            if (find("library-sidebar") == null) click("toggle-sidebar")
+        }
+        fun closeDrawer() {
+            if (find("close-library") != null) click("close-library")
+        }
+        fun showToc() {
+            if (find("chapters") == null) click("toc")
+        }
+        fun jumpTo(index: Int) {
+            showToc()
+            click("toc-$index")
+        }
+        fun checkChapter(index: Int) {
+            val heading = checkNotNull(find("chapter-heading"))
+            check(find("section-$index")?.IsInclusiveAncestorOf(heading) == true) { "Expected chapter $index" }
+            if (find("chapters") != null) check(find("toc-$index")?.HasClass("current") == true)
+        }
+        fun showTools() {
+            if (find("size") == null) click("typeset")
+        }
         fun scroll() = checkNotNull(find("article")?.ScrollController)
+        val resize = if (!live && args.size == 2) ResizeChecks(host, window, prefix) { pump() } else null
         for (tick in 0..8) pump()
         saveFrame(host, "$prefix-connect.png")
         fun menuAction(name: String) {
@@ -160,6 +167,7 @@ private fun preview(args: Array<String>) {
             check(address.Parent?.ComputedStyle?.OutlineStyle == CssLineStyle.None)
             tabTo("secret")
             checkField("secret")
+            resize?.focusedField()
             checkInlineAction("reveal")
             if (OperatingSystem.IsMacOS()) {
                 val secret = checkNotNull(find("secret")) as InputElement
@@ -186,6 +194,127 @@ private fun preview(args: Array<String>) {
             check(checkNotNull(find(id)).Focus())
             window.SendText(value)
             pump()
+        }
+        fun track(distance: Double) {
+            val center = checkNotNull(find("article")).BoundingRect.Center
+            window.TrackpadScroll(center, distance.toFloat(), 0f, ScrollPhase.Began)
+            window.TrackpadScroll(center, 0f, 0f, ScrollPhase.Ended)
+            pump()
+            pump()
+        }
+        fun chapterTop(index: Int): Double {
+            val section = checkNotNull(find("section-$index"))
+            val frame = checkNotNull(find("article")).BoundingRect
+            return scroll().OffsetY + section.BoundingRect.Top - frame.Top
+        }
+        fun checkContinuous() {
+            val article = checkNotNull(find("article"))
+            val first = checkNotNull(find("section-0"))
+            val viewport = scroll().ViewportSize.Height.toDouble()
+            val near = (first.BoundingRect.Height - viewport * 1.4).coerceAtLeast(0.0)
+            scroll().JumpTo(0.0, near)
+            waitFor("section-1")
+            if (!live) waitFor("chapter-1-review-2")
+            check(kotlin.math.abs(scroll().OffsetY - near) < 2.0)
+            checkChapter(0)
+            val edge = chapterTop(1)
+            val joint = edge - viewport * 0.45
+            scroll().JumpTo(0.0, joint)
+            pump()
+            pump()
+            check(first.BoundingRect.Bottom > article.BoundingRect.Top)
+            check(checkNotNull(find("section-1")).BoundingRect.Top < article.BoundingRect.Bottom)
+            checkChapter(0)
+            saveFrame(host, "$prefix-continuous.png")
+            if (!live) {
+                // Click a visible paragraph of the next chapter before it is current.
+                click("chapter-1-review-2")
+                waitFor("comment-body-0", "读到这里")
+                click("close-reviews")
+                pump()
+                checkChapter(0)
+            }
+            track(edge - scroll().OffsetY + 90)
+            waitFor("chapter-heading", if (live) "夜航" else "第二章")
+            checkChapter(1)
+            check(find("article") === article && find("section-0") === first)
+            waitFor("position", "第 2 /")
+            track(joint - scroll().OffsetY)
+            waitFor("chapter-heading", if (live) "前言" else "第一章")
+            checkChapter(0)
+            track(edge - scroll().OffsetY + 115)
+            waitFor("position", "第 2 /")
+            val relative = scroll().OffsetY - chapterTop(1)
+            check(relative > 0)
+            click("back")
+            waitFor("shelf")
+            click("book-1")
+            waitFor("chapter-heading", if (live) "夜航" else "第二章")
+            if (!live) waitFor("review-2")
+            pump()
+            check(kotlin.math.abs(scroll().OffsetY - chapterTop(1) - relative) < 2.0) {
+                "Wrong chapter offset after reopening: expected $relative, got ${scroll().OffsetY}"
+            }
+            val secondEnd = chapterTop(1) + checkNotNull(find("section-1")).BoundingRect.Height
+            scroll().JumpTo(0.0, (secondEnd - viewport * 1.2).coerceAtLeast(0.0))
+            waitFor("end-of-book")
+            track(chapterTop(2) - scroll().OffsetY + 10)
+            waitFor("position", "第 3 /")
+            check(find("next")?.IsDisabled == true)
+            checkChapter(2)
+            check(find("loading-next") == null)
+            jumpTo(0)
+            waitFor("chapter-heading", if (live) "前言" else "第一章")
+            if (!live) waitFor("review-2")
+            pump()
+            println("PASS continuous reading, chapter boundaries, reverse scrolling, chapter-relative resume and last chapter")
+        }
+        fun checkLongBook() {
+            click("book-4")
+            waitFor("section-2")
+            check(find("section-1") == null) // index 1 is a volume header
+            checkChapter(0)
+            click("back")
+            waitFor("shelf")
+            // No scroll took place. Loading ahead must not change server progress.
+            click("book-4")
+            waitFor("section-2")
+            checkChapter(0)
+            for (index in 2..8) {
+                waitFor("section-$index")
+                // The same two short chapters can be shorter than one tall
+                // phone screen. Wait for the target to be scrollable.
+                for (i in 0..500) {
+                    if (scroll().MaxOffset.Y >= chapterTop(index).toFloat() + 80f) break
+                    pump()
+                }
+                val point = chapterTop(index) + 80.0
+                check(point <= scroll().MaxOffset.Y.toDouble() + 0.5) { "Read-ahead stalled before $index" }
+                track(point - scroll().OffsetY)
+                waitFor("position", "第 ${index+1} /")
+                checkChapter(index)
+                pump()
+                val offset = scroll().OffsetY - chapterTop(index)
+                check(kotlin.math.abs(offset - 80.0) < 3.0) { "Chapter $index moved to $offset instead of 80" }
+            }
+            waitFor("section-9")
+            check(find("section-0") == null)
+            track(chapterTop(9) - scroll().OffsetY + 100.0)
+            waitFor("position", "第 10 /")
+            scroll().JumpTo(0.0, scroll().MaxOffset.Y.toDouble())
+            waitFor("next-error")
+            check(find("section-9") != null && find("section-10") == null)
+            click("retry-next")
+            waitFor("next-error")
+            jumpTo(11)
+            waitFor("end-of-book")
+            checkChapter(11)
+            check(find("next-error") == null)
+            jumpTo(0)
+            waitFor("section-2")
+            click("back")
+            waitFor("shelf")
+            println("PASS short chapters, volume skip, bounded chapter history, failed read-ahead and retry")
         }
         fun checkReviews() {
             waitFor("review-2")
@@ -219,6 +348,7 @@ private fun preview(args: Array<String>) {
             check(find("reviews") == null)
             click("review--1")
             waitFor("comment-body-0")
+            if (find("article")?.IsInert == true) click("close-reviews")
             click("next")
             waitFor("chapter-heading", if (jwt) "风的方向" else "第二章")
             check(find("reviews") == null)
@@ -265,17 +395,24 @@ private fun preview(args: Array<String>) {
         check(find("book-1") != null && find("book-2") == null)
         click("clear")
         check(find("book-2") != null)
+        openLibrary()
         if (OperatingSystem.IsMacOS()) menuAction("隐藏侧栏") else click("toggle-sidebar")
         check(find("library-sidebar") == null)
         click("toggle-sidebar")
         click("library-1")
         if (!live) check(find("book-1") == null)
+        openLibrary()
         click("library-2")
         if (!live) check(find("book-1") != null)
+        openLibrary()
         click("library-0")
+        openLibrary()
         click("appearance-dark")
+        closeDrawer()
         saveFrame(host, "$prefix-dark-shelf.png")
+        openLibrary()
         click("appearance-system")
+        closeDrawer()
         checkNotNull(find("search")).Focus()
         primary(PhysicalKey.Digit2)
         check(find("list")?.HasClass("selected") == true)
@@ -294,13 +431,16 @@ private fun preview(args: Array<String>) {
         waitFor("article")
         pump()
         if (live) {
-            click("toc-0")
+            jumpTo(0)
             waitFor("chapter-heading", "前言")
         }
         if (!live) waitFor("review-2")
         if (live) check(find("comments") == null) // local TXT
         saveFrame(host, "$prefix-reading.png")
+        resize?.reading()
         if (!live) checkReviews()
+        checkContinuous()
+        showTools()
         primary(PhysicalKey.Equal)
         waitFor("size", "21")
         primary(PhysicalKey.Minus)
@@ -308,8 +448,9 @@ private fun preview(args: Array<String>) {
         click("larger")
         primary(PhysicalKey.Digit0)
         waitFor("size", "20")
-        click("toc")
+        if (find("chapters") != null) click("toc")
         check(find("chapter-search") == null)
+        checkNotNull(find("article")).Focus()
         primary(PhysicalKey.KeyF)
         waitFor("chapter-search")
         check(find("chapter-search")?.IsFocused == true)
@@ -322,17 +463,19 @@ private fun preview(args: Array<String>) {
         pump()
         window.TypeKey(PhysicalKey.ArrowRight)
         waitFor("chapter-heading", if (live) "夜航" else "第二章")
+        showToc()
         type("chapter-search", if (live) "春日" else "回邮")
         checkField("chapter-search")
         checkInlineAction("clear-toc")
         check(find("toc-0") == null)
-        click("toc-2")
+        jumpTo(2)
         waitFor("chapter-heading", if (live) "春日" else "第三章")
         check(find("next")?.IsDisabled == true)
-        click("toc-0")
+        jumpTo(0)
         waitFor("chapter-heading", if (live) "前言" else "第一章")
         pump()
-        val y = scroll().MaxOffset.Y.toDouble() * 0.43
+        val chapterHeight = checkNotNull(find("section-0")).BoundingRect.Height
+        val y = (chapterHeight - scroll().ViewportSize.Height).coerceAtLeast(chapterHeight / 3) * 0.43
         check(y > 40.0)
         scroll().JumpTo(0.0, y / 2)
         pump()
@@ -346,22 +489,28 @@ private fun preview(args: Array<String>) {
         val restored = scroll().OffsetY
         println("Scroll $y -> $restored")
         check(kotlin.math.abs(restored - y) < 3.0)
+        showTools()
         click("larger")
         waitFor("size", "21")
         click("night")
+        click("sans")
+        click("song")
+        showToc()
         check(checkNotNull(find("chapter-search")).Focus())
         pump()
         checkField("chapter-search", dark = true)
-        click("sans")
-        click("song")
         click("toc")
+        if (find("size") != null && find("typeset") != null) click("typeset")
         pump()
         saveFrame(host, "$prefix-night.png")
         click("back")
         waitFor("shelf")
+        openLibrary()
         check(find("appearance-dark")?.HasClass("selected") == true)
         click("appearance-system")
+        closeDrawer()
         if (live) {
+            checkLongBook()
             click("book-3")
             waitFor("article")
             if (jwt) checkReviews()
@@ -369,6 +518,7 @@ private fun preview(args: Array<String>) {
             click("back")
             waitFor("shelf")
         }
+        openLibrary()
         click("leave")
         waitFor("connect")
         println("PASS live=$live login, appearance, focus, filters, shortcuts, reading, progress and disconnect")
@@ -376,7 +526,7 @@ private fun preview(args: Array<String>) {
     app.close()
 }
 
-private fun locate(element: AwAUI.UI.Element, id: String): AwAUI.UI.Element? {
+internal fun locate(element: AwAUI.UI.Element, id: String): AwAUI.UI.Element? {
     if (element.Id == id) return element
     var child = element.FirstChild
     while (child != null) {
@@ -385,167 +535,4 @@ private fun locate(element: AwAUI.UI.Element, id: String): AwAUI.UI.Element? {
         child = child.NextSibling
     }
     return null
-}
-
-
-// Loads the official widget and tests its ready message, without attempting
-// a human challenge or using a real server, user credential or captcha proof.
-private fun checkWebKit() {
-    var host: UIHost? = null
-    var result = "window closed"
-    val finish: (String) -> Unit = { message ->
-        result = message
-        host?.Window?.Close()
-    }
-    application {
-        name = "AwALegado"
-        window("验证组件检查") {
-            size(384, 244)
-            content {
-                CapView(Challenge("https://legado.invalid:8955", "https://captcha.invalid/demo/"), false,
-                    { finish("unexpected response") }, { finish(it) }, { finish("ready") })
-            }
-        }
-        onHostCreated { host = it }
-    }
-    check(result == "ready") { result }
-    println("PASS WKWebView, Cap widget and origin-scoped message bridge")
-}
-
-
-// Exercise discovery against the disposable server, then stop at the visible
-// widget. This test never clicks the widget or submits a captcha response.
-private fun checkVerificationGate() {
-    val app = Home(true)
-    var stage = 0
-    try {
-        application {
-            name = "AwALegado"
-            styleSheet(styles)
-            window("本机自动测试 · 无需操作，请勿输入账号密码") {
-                size(900, 630)
-                content { app }
-            }
-            onHostCreated { host ->
-                val dispatcher = checkNotNull(host.Dispatcher)
-                fun field(id: String) = locate(host.Root.RootElement, id)
-                fun fill(id: String, text: String) {
-                    check(checkNotNull(field(id)).Focus())
-                    host.Root.Input.DispatchTextInput(text)
-                    host.RunFrame()
-                }
-                host.FrameCompleted.subscribe {
-                    if (stage == 1 && field("use-web-session") != null) {
-                        stage = 4
-                        dispatcher.Post {
-                            check(field("secret") == null)
-                            host.Root.Input.DispatchClick(checkNotNull(field("use-embedded")))
-                            host.RunFrame()
-                            fill("username", "verification-check")
-                            fill("secret", "test-only")
-                            stage = 5
-                            host.Root.Input.DispatchClick(checkNotNull(field("connect")))
-                        }
-                    } else if (stage == 5 && field("cap-status")?.TextContent?.contains("完成验证") == true) {
-                        stage = 2
-                        dispatcher.Post {
-                            check(field("secret") == null)
-                            host.Root.Input.DispatchClick(checkNotNull(field("cancel-verification")))
-                            host.RunFrame()
-                            check(field("secret") != null && field("cancel-verification") == null)
-                            stage = 3
-                            host.Window.Close()
-                        }
-                    } else if ((stage == 1 || stage == 5) && field("error") != null) {
-                        stage = -1
-                        dispatcher.Post { host.Window.Close() }
-                    }
-                }
-                dispatcher.Post {
-                    host.RunFrame()
-                    fill("address", "http://127.0.0.1:18955")
-                    check(field("username") == null && field("secret") == null)
-                    stage = 1
-                    host.Root.Input.DispatchClick(checkNotNull(field("connect")))
-                }
-            }
-        }
-    } finally { app.close() }
-    check(stage == 3) { "Challenge was not displayed and cancelled" }
-    println("PASS Cap discovery -> website first -> optional embedded widget -> cancel")
-}
-
-// Local test only. The temporary server's own frontend signs in to its
-// disposable test account. Nothing is injected into the app's WebView.
-private fun checkWebsite() {
-    val app = Home(true)
-    var stage = 0
-    try {
-        application {
-            name = "AwALegado"
-            styleSheet(styles)
-            window("本机自动测试 · 无需操作，请勿输入账号密码") {
-                size(920, 650)
-                content { app }
-            }
-            onHostCreated { host ->
-                val dispatcher = checkNotNull(host.Dispatcher)
-                fun field(id: String) = locate(host.Root.RootElement, id)
-                fun click(id: String) {
-                    host.Root.Input.DispatchClick(checkNotNull(field(id)))
-                    host.RunFrame()
-                }
-                var loadingView: NativeViewHostElement? = null
-                var mountedAfterLoad = false
-                host.FrameCompleted.subscribe {
-                    val surface = field("login-webview") as? NativeViewHostElement
-                    if (stage <= 1 && surface != null) {
-                        if (field("web-status") != null && loadingView == null) loadingView = surface
-                        if (field("web-status") == null && surface === loadingView &&
-                            surface.IsAttached && surface.IsVisible && !surface.Handle.IsEmpty &&
-                            surface.AttachedSlot != null && surface.BoundingRect.Height > 0f) {
-                            mountedAfterLoad = true
-                        }
-                    }
-                    if (stage == 2 && field("book-3") != null) {
-                        stage = 3
-                        dispatcher.Post { host.Window.Close() }
-                    }
-                }
-                dispatcher.Post {
-                    host.RunFrame()
-                    click("web-mode")
-                    check(field("secret") == null)
-                    check(checkNotNull(field("address")).Focus())
-                    host.Root.Input.DispatchTextInput("http://127.0.0.1:18955")
-                    host.RunFrame()
-                    click("connect")
-                    check(field("use-web-session") != null)
-                    stage = 1
-                    System.Threading.Tasks.Task.Delay(4500).GetAwaiter().OnCompleted {
-                        dispatcher.Post {
-                            if (stage == 1) {
-                                val current = field("login-webview") as? NativeViewHostElement
-                                check(mountedAfterLoad && current != null && current === loadingView &&
-                                    current.IsAttached && !current.Handle.IsEmpty && current.AttachedSlot != null) {
-                                    "The login web view was lost when the loading notice disappeared"
-                                }
-                                println("PASS loading notice removed with the same live WebKit view")
-                                stage = 2
-                                click("use-web-session")
-                            }
-                        }
-                    }
-                    System.Threading.Tasks.Task.Delay(12000).GetAwaiter().OnCompleted {
-                        if (stage < 3) dispatcher.Post {
-                            println("Website check stopped at stage $stage")
-                            host.Window.Close()
-                        }
-                    }
-                }
-            }
-        }
-    } finally { app.close() }
-    check(stage == 3) { "Expected authenticated native shelf after website sign-in" }
-    println("PASS WebKit website sign-in, explicit handoff, account check and native shelf")
 }

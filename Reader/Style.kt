@@ -26,8 +26,8 @@ internal fun Button.segment(on: Boolean) = classes(if (on) "segment selected" el
 internal fun <N : Node> N.toolbar(label: String) = classes("toolbar").accessibilityLabel(label).configureElement { it.Role = Role.Toolbar }
 internal fun UiScope.divider() { VStack {}.width(1).height(16).classes("rule").fixed() }
 internal fun UiScope.symbol(icon: String, label: String, action: () -> Unit): Button =
-    Button(action = action) { Icon(icon).size(16) }
-        .size(30).classes("quiet").accessibilityLabel(label)
+    Button(action = action) { Icon(icon).classes("glyph") }
+        .classes("quiet symbol").accessibilityLabel(label)
 internal fun UiScope.command(icon: String, label: String, action: () -> Unit): Button =
     Button(action = action) { HStack(7) { Icon(icon).size(15); Text(label) } }
         .classes("quiet command").accessibilityLabel(label)
@@ -70,6 +70,8 @@ button:disabled { opacity:0.38; cursor:default; }
 .heading { font-size:16px; font-weight:600; }
 .serif { font-family:"Songti SC","STSong","Noto Serif CJK SC","PingFang SC",serif; }
 .quiet { color:var(--secondary); }
+.symbol { width:30px; }
+.glyph { font-size:16px; }
 .quiet:hover { color:var(--foreground); }
 .command { padding:0 9px; }
 .link { font-size:12px; color:var(--secondary); height:28px; }
@@ -114,4 +116,31 @@ button:disabled { opacity:0.38; cursor:default; }
 .comment:hover, .selectedComment { background-color:var(--selected); color:var(--foreground); }
 .commentBody { font-size:14px; line-height:22px; overflow-wrap:anywhere; }
 .avatar { align-items:center; justify-content:center; background-color:var(--selected); color:var(--secondary); }
+
+.base.compact { font-size:15px; }
+.compact button { font-size:15px; }
+.compact .glyph { font-size:20px; }
+.compact .symbol { width:48px; height:48px; }
+.compact .link { height:44px; font-size:14px; }
+.compact .command, .compact .primary, .compact .outline { height:48px; border-radius:10px; }
+.compact .segments { border-radius:12px; }
+.compact .segment { height:44px; width:44px; border-radius:9px; font-size:14px; }
+.compact .field { height:50px; border-radius:10px; padding:0 13px; }
+.compact .field.search { height:46px; }
+.compact .field .symbol { width:44px; height:44px; }
+.compact .field input { font-size:16px; }
+.compact .label { font-size:14px; }
+.compact .hint { font-size:13px; line-height:19px; }
+.compact .note { font-size:14px; line-height:21px; overflow-wrap:anywhere; }
+.compact .heading { font-size:18px; }
+.compact .titlebar { font-size:17px; }
+.compact .toolbar { height:56px; padding:0 8px; }
+.compact .bottom { height:52px; padding:0 8px; }
+.compact .nav { height:48px; border-radius:10px; }
+.compact .tile { padding:0; }
+.compact .row { padding:0; height:78px; }
+.compact .panel { background-color:var(--canvas); border:none; }
+.compact .comment { height:44px; min-width:44px; font-size:13px; padding:0 3px; }
+.compact .commentBody { font-size:16px; line-height:25px; }
+.panel { position:absolute; top:0; left:0; width:100%; height:100%; }
 """

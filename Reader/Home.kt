@@ -43,9 +43,11 @@ class Home(private val isolated: Boolean = false) : View() {
     private var screen by state("connect")
     private var session: Session? = null
     private var shelf by state(emptyArray<Book>())
-    private val model = ShelfModel()
+    private val viewport = Viewport()
+    private val model = ShelfModel(viewport)
     private val appearance = Appearance()
     private val keyField = ref()
+    private val formScroll = scrollController()
     private val artwork = ImageSource.FromBytes(Session.Artwork, "paper")
     private val storage get() = Root?.Host?.Platform?.SecureStorage
 
@@ -58,16 +60,13 @@ class Home(private val isolated: Boolean = false) : View() {
     override fun onAppear() {
         val root = checkNotNull(Root)
         appearance.attach(root)
-        val subscription = root.LayoutCompleted.subscribe {
-            val width = root.ViewportSize.Width.toInt()
-            if (width > 0) model.windowWidth = width
-        }
+        val stopMeasuring = viewport.observe(root)
         // The shelf can be entered with no focused element. Register commands
         // at the root so the first shortcut also works before the first click.
         val keys = root.Input.PreviewKeyDown.subscribe { event ->
             if (screen == "shelf" && !event.DefaultPrevented) model.shortcut(event) { refresh() }
         }
-        releaseListeners = { subscription.close(); keys.close() }
+        releaseListeners = { stopMeasuring(); keys.close() }
         if (isolated) return
         val vault = storage ?: return
         if (!vault.IsSupported) return
@@ -292,39 +291,51 @@ class Home(private val isolated: Boolean = false) : View() {
         })
     }
 
+    private fun useEmbeddedLogin() {
+        leaveWebsite()
+        mode(true)
+        fieldsReady = true
+        embedded = true
+        Root?.RequestAfterLayout { userField.Current?.Focus() }
+    }
+
     private fun UiScope.website(view: SiteLoginView) {
         val waiting = busy.isNotEmpty()
+        val compact = viewport.compact
         VStack {
-            HStack(10) {
-                command("chevron-left", "返回") { leaveWebsite() }.id("web-back")
-                divider()
+            HStack(if (compact) 4 else 10) {
+                if (compact) symbol("chevron-left", "返回") { leaveWebsite() }.id("web-back")
+                else {
+                    command("chevron-left", "返回") { leaveWebsite() }.id("web-back")
+                    divider()
+                }
                 Icon(if (view.Secure) "lock" else "circle-alert").size(15)
                 VStack(1) {
                     Text(view.HostName).single().bold()
-                    if (!view.Secure) Text("HTTP · 仅在可信网络登录").classes("hint")
-                }.css("max-width:230px;min-width:0")
+                    if (!compact && !view.Secure) Text("HTTP · 仅在可信网络登录").classes("hint")
+                }.css(if (compact) "flex:1;min-width:0" else "max-width:230px;min-width:0")
                 symbol("refresh-cw", "重新加载登录页") {
                     message = "正在重新加载登录页…"
                     view.Reload()
                 }.id("reload-web").disabled { waiting }
-                Spacer()
-                if (isolated) Text("本机自动测试 · 无需输入").classes("label")
-                Button("改用内置登录") {
-                    leaveWebsite()
-                    mode(true)
-                    fieldsReady = true
-                    embedded = true
-                    Root?.RequestAfterLayout { userField.Current?.Focus() }
-                }.classes("quiet command").id("use-embedded").disabled { waiting }
-                divider()
-                Text("在网页中登录后").classes("hint")
+                if (!compact) {
+                    Spacer()
+                    Button("改用内置登录") { useEmbeddedLogin() }.classes("quiet command").id("use-embedded").disabled { waiting }
+                    divider()
+                    Text("在网页中登录后").classes("hint")
+                }
                 Button(action = { importLogin(view) }) {
                     HStack(8) {
                         Text(if (waiting) busy else "连接书架")
-                        Icon("arrow-right").size(14)
+                        if (!compact) Icon("arrow-right").size(14)
                     }
-                }.classes("primary").height(32).id("use-web-session").disabled { waiting }
-            }.toolbar("网页登录")
+                }.classes("primary").height(if (compact) 44 else 32).id("use-web-session").disabled { waiting }
+            }.key("login-bar").toolbar("网页登录")
+            if (compact) HStack(8) {
+                Text(if (view.Secure) "登录后点「连接书架」" else "HTTP · 仅在可信网络登录")
+                    .classes("hint").expanded()
+                Button("改用内置登录") { useEmbeddedLogin() }.classes("link").id("use-embedded").disabled { waiting }
+            }.key("login-options").padding(horizontal=16).fixed()
             // Keep both siblings mounted. Removing a preceding unkeyed row can
             // unmount the live WKWebView and dispose its controller mid-login.
             VStack {
@@ -334,7 +345,7 @@ class Home(private val isolated: Boolean = false) : View() {
                 }.classes("notice").height(36).fixed().padding(horizontal=22)
             }.key("login-notice").height(if (message.isEmpty()) 0 else 36).fixed()
             VStack { node(view) }.key("login-surface").expanded().fillWidth().css("min-height:0")
-        }.classes(appearance.classes).onKeyDown {
+        }.screen(appearance, viewport).onKeyDown {
             if (!it.IsComposing && it.Key == "Escape") { leaveWebsite(); it.PreventDefault() }
         }
     }
@@ -400,7 +411,7 @@ class Home(private val isolated: Boolean = false) : View() {
                 }
             }.classes("link").id("help").accessibilityLabel("如何获取 API Key")
                 .configureElement { it.Attributes["aria-expanded"] = help.toString() }
-        }.height(26).css("margin-top:9px")
+        }.height(if (viewport.compact && !account) 44 else 26).css("margin-top:9px")
         HStack(9) {
             Icon(if (account) "lock" else "key-round").size(15)
             TextField(if (account) "输入密码" else "输入 lgd_ 开头的密钥", if (account) password else apiKey) {
@@ -440,17 +451,44 @@ class Home(private val isolated: Boolean = false) : View() {
         screen = "connect"
     }
 
+    private fun revealLoginField() {
+        val owner = Root ?: return
+        owner.RequestAfterLayout {
+            val focused = owner.FocusManager.FocusedElement
+            val form = formScroll.Element
+            if (screen == "connect" && focused != null && form != null && form.IsInclusiveAncestorOf(focused)) {
+                val field = if (focused.Parent?.HasClass("field") == true) focused.Parent else focused
+                val box = checkNotNull(field).BoundingRect
+                val bounds = form.BoundingRect
+                val shift = when {
+                    box.Top < bounds.Top + 6 -> box.Top - bounds.Top - 12
+                    box.Bottom > bounds.Bottom - 6 -> box.Bottom - bounds.Bottom + 12
+                    else -> 0f
+                }
+                if (shift != 0f) formScroll.JumpTo(0.0, formScroll.OffsetY + shift)
+            }
+        }
+    }
+
     private fun UiScope.connectForm() {
         val waiting = busy.isNotEmpty()
+        val compact = viewport.compact
         HStack {
             VStack {
                 HStack {
                     brand()
                     Spacer()
                     appearancePicker(appearance)
-                }.fixed().css("padding:22px 28px 0")
-                ScrollView {
+                }.fixed().css(if (compact) "padding:12px 16px 0" else "padding:22px 28px 0")
+                ScrollView(formScroll) {
                     VStack {
+                        if (!viewport.splitLogin && viewport.height >= 720) {
+                            VStack {
+                                Image(artwork).fillWidth().fillHeight().css("object-fit:cover")
+                                    .opacity(if (appearance.dark) 0.67 else 1.0).configureElement { it.Role = Role.Presentation }
+                            }.key("login-cover").fixed().fillWidth().height((viewport.height - 610).coerceIn(110, 166))
+                                .css("max-width:400px;border-radius:14px;overflow:hidden;background-color:#101010;margin-bottom:22px")
+                        }
                         VStack {
                             val cap = verification
                             if (cap != null) verify(cap)
@@ -493,17 +531,19 @@ class Home(private val isolated: Boolean = false) : View() {
                                     HStack(7) { Icon("book-open").size(15); Text("打开试读书架") }
                                 }.classes("outline").fillWidth().css("margin-top:10px").id("sample").disabled { waiting }
                             }
-                        }.fixed().css("width:100%;max-width:344px")
-                    }.fixed().fillWidth().css("align-items:center;justify-content:center;min-height:100%;padding:18px 36px 48px")
-                }.expanded().css("min-height:0")
+                        }.key("login-fields").fixed().fillWidth().css(if (compact) "max-width:400px" else "max-width:344px")
+                    }.fixed().fillWidth().css("align-items:center;justify-content:center;min-height:100%")
+                        .css(if (compact) "padding:20px 20px 28px" else "padding:18px 36px 48px")
+                }.expanded().css("min-height:0").id("login-scroll")
+                    .configureElement { it.OnFocusIn = { revealLoginField() } }
             }.expanded().fillHeight().css("min-width:0")
-            VStack {
+            if (viewport.splitLogin) VStack {
                 VStack {
                     Image(artwork).fillWidth().fillHeight().css("object-fit:cover")
                         .opacity(if (appearance.dark) 0.67 else 1.0).configureElement { it.Role = Role.Presentation }
                 }.fillWidth().fillHeight().css("border-radius:13px;overflow:hidden;background-color:#101010")
             }.fillHeight().fixed().css("width:50%;padding:12px 12px 12px 0")
-        }.classes(appearance.classes).onKeyDown { ev ->
+        }.screen(appearance, viewport).onKeyDown { ev ->
             if (!ev.IsComposing && ev.Key == "Escape" && (waiting || help)) {
                 if (waiting) cancel() else help = false
                 ev.PreventDefault()
@@ -533,14 +573,14 @@ class Home(private val isolated: Boolean = false) : View() {
     private fun menus() {
         val root = Root ?: return
         if (screen == "connect") {
-            root.installMenus(appearance, if (isolated) "本机自动测试 · 无需操作" else "AwALegado", {}) {
+            root.installMenus(appearance, "AwALegado", {}) {
                 group("书架") {
                     item(actionLabel, enabled = busy.isEmpty()) { connect(false) }
                     item("打开试读书架", enabled = busy.isEmpty()) { connect(true) }
                 }
             }
         } else if (screen == "website") {
-            root.installMenus(appearance, if (isolated) "本机自动测试 · 无需操作" else "网页登录", {}) {
+            root.installMenus(appearance, "网页登录", {}) {
                 group("网页登录") {
                     item("返回登录方式") { leaveWebsite() }
                     item("重新加载", "Meta+R", busy.isEmpty()) { siteView?.Reload() }
@@ -563,11 +603,15 @@ class Home(private val isolated: Boolean = false) : View() {
     }
 
     override fun body() = ui {
-        effect(screen, appearance.mode, model.sidebar, model.listing, busy, account, webMode, fieldsReady) { menus() }
+        effect(screen, appearance.mode, screen == "shelf" && model.sidebar, model.listing, busy, account, webMode, fieldsReady) { menus() }
+        // A software keyboard may reduce the viewport after focus has moved.
+        effect(if (screen == "connect") viewport.width else 0, if (screen == "connect") viewport.height else 0) {
+            if (screen == "connect") revealLoginField()
+        }
         if (screen == "connect") connectForm()
         else if (screen == "website") website(checkNotNull(siteView))
         else if (screen == "reading") {
-            Reading(appearance, checkNotNull(session), checkNotNull(active), checkNotNull(opened)) { book ->
+            Reading(appearance, viewport, checkNotNull(session), checkNotNull(active), checkNotNull(opened)) { book ->
                 shelf = shelf.map { if (it.Id == book.Id) book else it }.toTypedArray()
                 active = null
                 opened = null

@@ -2,9 +2,35 @@
 
 用 Kotlin 和 [kAwA](https://github.com/IceCream-QAQ/kAwA) 写的文字阅读器。界面通过 [DotKt](https://github.com/tmyt/dotkt) 编译，连接 [kukume/legado-web](https://github.com/kukume/legado-web) 的账号接口或 OpenAPI v1。当前交付为 macOS Apple Silicon 的 NativeAOT 应用。
 
-![阅读段落评论](docs/comments.png)
+## 0.5.0 自适应布局
 
-## 0.3.2 登录与评论
+在 macOS 上拖动窗口边缘即可体验，最小内容区为 320 × 320。布局按扣除系统安全区后的可用宽高计算，横屏、分屏或恢复大窗口时自动重排。
+
+| 区域 | 窄屏 | 空间增加后 |
+| --- | --- | --- |
+| 登录 | 单栏表单可滚动，输入框聚焦时保持可见 | 高屏增加书页插图，宽屏将插图移到右侧 |
+| 书架 | 左上角打开资料库，可筛选、切换外观或断开连接。点右上角切换网格和列表 | 搜索框移入工具栏，资料库可常驻。网格按剩余空间显示 2 至 10 列 |
+| 阅读 | 顶部列表图标打开目录，点 Aa 调整字号、字体和深浅色。底部可翻章 | 目录和评论可停靠两侧。正文居中，限制行宽 |
+| 评论 | 打开段评或章评后，点右上角关闭，回到原阅读位置 | 宽度达到 1280 且高度达到 510 时，已打开的目录、正文和评论可同时显示 |
+
+| 手机书架 | 手机阅读 | 段评 |
+| --- | --- | --- |
+| ![手机书架](docs/phone-shelf.png) | ![手机阅读](docs/phone-reading.png) | ![手机段评](docs/phone-comments.png) |
+
+![宽屏阅读与评论](docs/wide-reviews.png)
+
+## 连续阅读
+
+滚到「本章完」后继续向下滚，下一章的标题和正文会接在下方。打开试读书架的《湖心邮局》即可体验。
+
+![连续阅读](docs/continuous.png)
+
+- 离已加载内容的末尾约一屏时，阅读器会提前请求下一章，自动跳过卷名。短章会继续补足可读区域，最后一章显示「已是最后一章」。
+- 下一章出现在窗口下方时，进度仍属于当前章。当下一章到达视口上方的阅读位置时，目录高亮、底栏和同步进度一起切换。向上滚回已加载的章节也会更新。
+- 阅读器只保留附近章节，移除较远的旧章节时保持当前位置。要回到更早的章节，可以使用目录、上一章按钮或左方向键。
+- 下一章加载失败时，当前正文保留，章末可点「重试」。预取内容不会自动写入阅读进度。
+
+## 登录与评论
 
 修复了 HTTPS 登录页在首屏加载后变白的问题。加载状态变化时保留同一个网页视图，HTTP 连接的安全提示改在地址下方常驻。
 
@@ -31,9 +57,11 @@
 
 ### 阅读评论
 
-用账号打开有评论规则的文字书，点击标题旁的章评、段落旁的数字或章末的入口。右侧面板可切换章评、章末评论和作家说评论，支持「加载更多」及楼中楼回复。Esc 从回复退回评论，再按一次关闭面板。翻章时关闭原章评论并重新加载统计。
+用账号打开有评论规则的文字书，点击标题旁的章评、段落旁的数字或章末的入口。评论面板可切换章评、章末评论和作家说评论，支持「加载更多」及楼中楼回复。Esc 从回复退回评论，再按一次关闭面板。翻章时关闭原章评论并重新加载统计。
 
 只有书籍详情返回 `hasReview` 才请求评论，实际内容由书源提供。API Key 连接、普通本地 TXT 和不支持评论的书源不显示评论入口。支持查看文字、点赞数及回复，图片和语音用占位符表示。服务端当前只提供评论读取接口，不能发评、发回复或点赞。
+
+![阅读段落评论](docs/comments.png)
 
 ![章评和回复](docs/replies.png)
 
@@ -43,7 +71,7 @@
 
 - 外观默认跟随系统。连接页左上区域、书架侧栏底部和菜单栏的「显示 → 外观」可切换浅色、深色或跟随系统。阅读工具栏的月亮或太阳会切换整个应用的外观。
 - 账号登录先确认地址，按回车进入相应表单。焦点框包住整行，在密钥显示或清除按钮上改用底色提示键盘位置。
-- 资料库可以按全部、正在阅读、未读筛选。调整窗口或收起侧栏后，网格随可用宽度调整为 4 到 8 列。
+- 资料库可以按全部、正在阅读、未读筛选。网格会随窗口和侧栏宽度变化。
 - macOS 菜单栏提供「文件」「编辑」「显示」以及随页面切换的「书架」或「阅读」。可从菜单查询相应的键盘快捷键。
 
 | 快捷键 | 作用 |
@@ -65,7 +93,7 @@
 - 书架支持书名或作者检索、网格和列表、最近阅读和书名排序，每页最多 36 本。
 - 打开书籍时重新获取最新进度和目录。目录可搜索，每页最多 50 项，翻章会跳过卷名。
 - 使用滚轮或触控板阅读。左右方向键切换章节，Page Up 和 Page Down 滚动正文，Esc 返回书架。点击顶部的目录、字号、字体和月亮图标调整排版。
-- 更换章节并成功取到正文后立即保存。滚动停下 550 毫秒后保存章内位置。点「书架」会等待保存结束，失败可重试。直接关窗时最多等待 2 秒，无离线写入队列。其他设备的进度可通过刷新书架或重新打开书籍读取。
+- 实际跨章或手动跳到另一章后立即保存。滚动停下 550 毫秒后保存章内位置。点「书架」会等待保存结束，失败可重试。直接关窗时最多等待 2 秒，无离线写入队列。其他设备的进度可通过刷新书架或重新打开书籍读取。
 - 当前处理文字章节。封面按书籍编号在本地绘制，正文插图显示占位符。未接入 PDF、漫画、音频、视频、书源搜索、离线缓存或 SSE 实时跟读。
 
 ![阅读页](docs/reading.png)
@@ -87,11 +115,12 @@ dotnet run --project Desktop
 dotnet run --project Tests
 mkdir -p artifacts/check
 dotnet run --project Desktop -- --frames artifacts/check/dev
+dotnet run --project Desktop -- --frames artifacts/check/phone 390 844
+dotnet run --project Desktop -- --frames artifacts/check/landscape 844 390
 artifacts/AwALegado.app/Contents/MacOS/AwALegado --window-check
-artifacts/AwALegado.app/Contents/MacOS/AwALegado --webview-check
 ```
 
-`--frames` 用 AwAUI Headless 生成实际界面截图，并测试搜索、翻章、进度恢复、排版和断开连接。参数为截图文件名前缀，可在后面附加宽和高。`--window-check` 短暂打开真实桌面窗口并自动关闭。`--webview-check` 打开真实 WKWebView 并等候 Cap 就绪事件，不提交验证。以上检查均不读取个人密钥。
+`--frames` 用 AwAUI Headless 生成实际界面截图，并测试搜索、翻章、进度恢复、排版和断开连接。参数为截图文件名前缀，可在后面附加逻辑宽和高。省略宽高时还会在同一窗口中测试触摸、安全区、输入框和跨尺寸切换。打包脚本会依次测试桌面、手机和平板布局。`--window-check` 短暂打开真实桌面窗口并自动关闭。以上检查均不读取个人密钥。
 
 ## 真实后端回归
 
@@ -103,7 +132,7 @@ artifacts/AwALegado.app/Contents/MacOS/AwALegado --webview-check
 | POST | /api/auth/login | 提交用户名、密码和可选的 captchaToken |
 | GET | /api/auth/me | 检查已保存的登录状态 |
 | GET | /api/shelf、/api/shelf/{id}、/api/shelf/{id}/chapters | 账号书架、书籍详情、目录 |
-| GET | /api/shelf/{id}/content/{index}、/api/jobs/{id} | 正文和耗时任务轮询 |
+| GET | /api/shelf/{id}/content/{index}、/api/jobs/{id} | 正文、带 `background=true` 的后台预取和耗时任务轮询 |
 | PUT | /api/shelf/{id}/progress | 同步账号阅读进度 |
 | GET | /api/shelf/{id}/review/{index}/summary | 统计和段落数据。正文从 1 计数，标题、章末、作家说分别是 -1、-2、-3 |
 | GET | /api/shelf/{id}/review/{index}/detail、/replies | 评论和回复。透传段落数据、页码和游标或评论 ID |
@@ -116,10 +145,10 @@ artifacts/AwALegado.app/Contents/MacOS/AwALegado --webview-check
 
 ```sh
 python3 Tests/verify-live.py /path/to/legado-web/server/build/libs/legado-web.jar \
-  artifacts/AwALegado.app/Contents/MacOS/AwALegado --check-challenge
+  artifacts/AwALegado.app/Contents/MacOS/AwALegado
 ```
 
-脚本需要空闲的 127.0.0.1:18955。它创建一次性 SQLite 数据库、账号和密钥，导入两本 TXT 和一个只返回本地测试数据的 JS 书源，验证双登录、搜索、翻章、进度、评论和回复。可选参数 `--check-challenge` 会在测试库启用仅用于检查的 Cap 配置，验证应用先打开原站，再由内置验证返回且未提交密码。可再加 `--web-dist /path/to/legado-web/web/dist`，用构建好的原版网页在临时目录内运行自动表单测试。测试夹具只为本机回环地址和一次性账号设计，遇到验证码即停止，不用于生产服务。所有本机测试窗口都不需要手动输入账号。结束时关闭服务并清理临时库。测试日志和截图位于 `artifacts/check`。
+脚本需要空闲的 127.0.0.1:18955。它创建一次性 SQLite 数据库、账号和密钥，导入两本 TXT 和一个只返回本地测试数据的 JS 书源，验证双登录、搜索、翻章、跨章滚动、进度、评论和回复。测试书《十二座桥》还包含特意设置的卷名和不可用章节，用于检验跳过与失败重试。该脚本只做接口和离屏阅读回归，不会打开网页登录或验证窗口。结束时关闭服务并清理临时库。测试日志和截图位于 `artifacts/check`。在命令末尾加 `--size 390 844` 可验证手机布局，结果位于 `artifacts/check/390x844`。
 
 ## 项目结构与后续平台
 
@@ -134,6 +163,6 @@ python3 Tests/verify-live.py /path/to/legado-web/server/build/libs/legado-web.ja
 
 验证页使用 [Cap 官方组件](https://capjs.js.org/guide/widget.html) 的交互式验证事件。Verification/vendor 包含与本次 legado-web 锁文件一致的 cap-widget 0.1.69 与 @cap.js/wasm 0.0.8 的原始发布文件，构建无需运行 npm。来源和完整性信息在 Verification/package-lock.json。
 
-已实测 Apple Silicon macOS 15.4。Windows 和 Linux 可从现有 Desktop 项目在对应系统试编译 `dotnet publish Desktop -c Release -r win-x64` 或 `dotnet publish Desktop -c Release -r linux-x64`，尚无验证过的安装包。iOS 和 Android 需要分别接入移动宿主、生命周期、触屏窄屏布局及签名工具链，能够复用 Core 和 Reader 中的协议及视图逻辑，当前没有移动端构建。
+已实测 Apple Silicon macOS 15.4。Windows 和 Linux 可从现有 Desktop 项目在对应系统试编译 `dotnet publish Desktop -c Release -r win-x64` 或 `dotnet publish Desktop -c Release -r linux-x64`，尚无验证过的安装包。手机和平板布局复用 Reader。iOS 和 Android 仍需接入移动宿主、生命周期、原生 WebView、签名和设备验证，当前没有移动端安装包。
 
 DotKt.Sdk 0.9.37、kAwA 0.1.0-preview.1 和 AwAUI 0.3.8 一起验证。DotKt 标准库在原生发布时仍有 IL2104、IL3053 分析警告。已将通用比较器的排序移至强类型 .NET 方法。更新工具链时请重新运行原生交互及真实后端测试。依赖许可证在 licenses 目录。

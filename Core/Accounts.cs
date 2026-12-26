@@ -171,11 +171,15 @@ public sealed class AccountLibrary : ILibrary, IReviewSource
         return detail;
     }
 
-    public async Task<Page> Read(long id, int index, CancellationToken ct)
+    public Task<Page> Read(long id, int index, CancellationToken ct) =>
+        ReadChapter(id, index, false, ct);
+
+    internal async Task<Page> ReadChapter(long id, int index, bool background, CancellationToken ct)
     {
         var detail = current;
         if (detail?.Book.Id != id) detail = await Details(id, ct);
-        var text = await Send($"shelf/{id}/content/{index}", Wire.Default.ChapterContent, ct);
+        var path = $"shelf/{id}/content/{index}" + (background ? "?background=true" : "");
+        var text = await Send(path, Wire.Default.ChapterContent, ct);
         if (text.Index != index || text.Title == null) throw new JsonException();
         if (text.Video || string.IsNullOrWhiteSpace(text.Content)) throw new ReaderError("本章没有可读的文字内容。");
         var chapters = detail.Chapters;

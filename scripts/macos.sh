@@ -28,5 +28,7 @@ plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict "$app"
 "$app/Contents/MacOS/AwALegado" --frames "$out/check/app"
+"$app/Contents/MacOS/AwALegado" --frames "$out/check/phone" 390 844
+"$app/Contents/MacOS/AwALegado" --frames "$out/check/tablet" 768 1024
 ditto -c -k --keepParent "$app" "$out/AwALegado-$rid.zip"
 printf 'Built %s\n' "$app"

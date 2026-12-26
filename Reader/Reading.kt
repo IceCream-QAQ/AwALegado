@@ -17,14 +17,19 @@ private const val tocSize = 50
 
 internal class Reading(
     private val appearance: Appearance,
+    private val viewport: Viewport,
     private val session: Session,
     private val detail: Detail,
     initial: Page,
     private val back: (Book) -> Unit
 ) : View() {
     private val book = detail.Book
-    private var page by state(initial)
-    private var paragraphs = initial.Blocks()
+    private fun section(value: Page): ChapterSection = ChapterSection(value, session, book) { changed -> onSectionChanged(changed) }
+    private var current by state(section(initial))
+    private var sections by state(listOf(current))
+    private var panel by state<ChapterSection?>(null)
+    private val page get() = current.page
+    private val discussion get() = (panel ?: current).discussion
     private var pos = if (book.DurChapterIndex == initial.Index) book.DurChapterPos.coerceIn(0, 10000) else 0
     private var positionLabel by state("")
     private var saveLabel by state("")
@@ -32,23 +37,39 @@ internal class Reading(
     private var problem by state("")
     private var loading by state(false)
     private var leaving by state(false)
-    private var showToc by state(true)
+    private val compact get() = viewport.compact
+    private var pinnedToc by state(true)
+    private var compactToc by state(false)
+    private var showType by state(false)
+    private var showToc: Boolean
+        get() = if (viewport.dockToc) pinnedToc else compactToc
+        set(value) { if (viewport.dockToc) pinnedToc = value else compactToc = value }
+    private val tocVisible get() = showToc && (!discussion.visible || viewport.bothPanels)
+    private val covered get() = (tocVisible && !viewport.dockToc) || (discussion.visible && !viewport.dockReviews)
+    private val pageWidth get() = viewport.width -
+        (if (tocVisible && viewport.dockToc) viewport.tocWidth else 0) -
+        (if (discussion.visible && viewport.dockReviews) viewport.reviewsWidth else 0)
     private var needle by state("")
     private var tocPage by state((initial.Index / tocSize).coerceAtLeast(0))
     private var fontPx by state(20)
     private var song by state(true)
-    private val scroll = scrollController()
+    private val scroll = scrollController().apply { ScrollAnchoring = false }
     private val tocScroll = scrollController()
     private val currentRow = ref()
     private val paper = ref()
     private val filter = ref()
     private var aligning = true
-    private var ignoreY = -1.0
+    private var lastY = -1.0
     private var sequence = 0
-    private val discussion = Discussion(session, book) { locatePage(false) }
+    private var pending by state(-1)
+    private var tailError by state("")
+    private var restoring = false
+    private var releaseLayout: () -> Unit = {}
 
     override fun onDisappear() {
-        discussion.dispose()
+        releaseLayout()
+        session.Cancel()
+        for (part in sections) part.discussion.dispose()
     }
 
     override fun onAppear() {
@@ -60,10 +81,42 @@ internal class Reading(
             } catch (_: Exception) { }
         }
         book.TotalChapterNum = detail.Chapters.size
-        discussion.attach(page)
+        current.discussion.attach(page)
+        val root = checkNotNull(Root)
+        // The typeset width can change twice during one resize (the viewport,
+        // then a side panel docking). Anchor on the actual reading surface.
+        var width = scroll.ViewportSize.Width
+        var height = scroll.ViewportSize.Height
+        val listener = root.LayoutCompleted.subscribe {
+            val size = scroll.ViewportSize
+            if (size.Width > 0 && size.Height > 0 && (size.Width != width || size.Height != height)) {
+                width = size.Width
+                height = size.Height
+                locatePage(false)
+            }
+        }
+        releaseLayout = { listener.close() }
         locatePage(true)
         if (book.DurChapterIndex != page.Index || (session.IsSample && !book.Started)) record(0, true)
         else showPosition()
+    }
+
+    private fun onSectionChanged(part: ChapterSection) {
+        if (!IsMounted || leaving || part !in sections) return
+        if (part.discussion.visible) {
+            compactToc = false
+            showType = false
+            val old = panel
+            panel = part
+            if (old !== part) old?.discussion?.close()
+        } else if (panel === part) {
+            panel = null
+        } else if (part.page.Index > page.Index) {
+            // A late summary below the viewport must not interrupt scrolling.
+            afterAppend()
+            return
+        }
+        locatePage(false)
     }
 
     private fun adjust(size: Int = fontPx, serif: Boolean = song) {
@@ -79,18 +132,32 @@ internal class Reading(
         } catch (_: Exception) { problem = "本次排版设置只在当前窗口有效。" }
     }
 
-    // Legado's position is the viewport's top divided by the entire chapter
-    // height. It is not the scroll thumb's percentage of the maximum offset.
+    // All sections are direct, contiguous children of the same scroll view.
+    // Their window coordinates move together, so their difference is stable.
+    private fun start(part: ChapterSection) = part.top - sections.first().top
+
+    private fun followToc() {
+        val row = currentRow.Current
+        if (tocVisible && row != null) tocScroll.scrollIntoView(row, ScrollAlignment.Nearest)
+    }
+
     private fun locatePage(focus: Boolean) {
         aligning = true
         Root?.RequestAfterLayout {
-            val wanted = pos / 10000.0 * scroll.ContentSize.Height.toDouble()
-            scroll.JumpTo(0.0, wanted.coerceAtMost(scroll.MaxOffset.Y.toDouble()))
-            ignoreY = scroll.OffsetY
-            aligning = false
-            if (focus) paper.Current?.Focus()
-            val row = currentRow.Current
-            if (showToc && row != null) tocScroll.scrollIntoView(row, ScrollAlignment.Nearest)
+            if (IsMounted && !leaving) {
+                val wanted = start(current) + pos / 10000.0 * current.height
+                val limit = scroll.MaxOffset.Y.toDouble()
+                // Saved near the foot of a chapter? The following chapter may
+                // still be loading. Finish restoring once it adds enough space.
+                restoring = wanted > limit + 0.5 && sections.last().page.Next >= 0
+                val target = wanted.coerceIn(0.0, limit)
+                if (kotlin.math.abs(target - scroll.OffsetY) > 0.1) scroll.JumpTo(0.0, target)
+                lastY = scroll.OffsetY
+                aligning = false
+                if (focus && !covered) paper.Current?.Focus()
+                followToc()
+                checkAhead()
+            }
         }
     }
 
@@ -101,11 +168,22 @@ internal class Reading(
 
     private fun moved() {
         if (aligning || loading || leaving || scroll.ContentSize.Height <= 0f) return
-        val offset = scroll.OffsetY
-        if (kotlin.math.abs(offset - ignoreY) < 0.6) return
-        ignoreY = -1.0
-        val p = (offset * 10000.0 / scroll.ContentSize.Height.toDouble() + 0.5).toInt().coerceIn(0,10000)
-        if (pos != p) record(p, false)
+        val y = scroll.OffsetY
+        if (kotlin.math.abs(y - lastY) < 0.1) return
+        lastY = y
+        restoring = false
+        // Match Legado's scrolling reader: switch at the top reading line,
+        // but express position as the viewport top within just that chapter.
+        val here = sections.lastOrNull { it.height > 0 && start(it) <= y + 60.0 } ?: return
+        val location = ((y - start(here)) * 10000.0 / here.height + 0.5).toInt().coerceIn(0, 10000)
+        if (current !== here) {
+            current = here
+            tocPage = page.Index / tocSize
+            record(location, true)
+            if (panel !== here) panel?.discussion?.close()
+            Root?.RequestAfterLayout { if (IsMounted) followToc() }
+        } else if (pos != location) record(location, false)
+        checkAhead()
     }
 
     private fun record(position: Int, now: Boolean) {
@@ -122,40 +200,109 @@ internal class Reading(
         }
     }
 
+    private fun checkAhead() {
+        if (!IsMounted || aligning || pending >= 0 || leaving || loading || tailError.isNotEmpty()) return
+        val last = sections.last()
+        val viewport = scroll.ViewportSize.Height.toDouble()
+        if (last.height <= 0 || viewport <= 0 || last.page.Next <= last.page.Index) return
+        val remaining = start(last) + last.height - scroll.OffsetY - viewport
+        if (remaining <= viewport * 1.25) loadNext()
+    }
+
+    private fun afterAppend() {
+        if (restoring) locatePage(false)
+        else Root?.RequestAfterLayout { checkAhead() }
+    }
+
+    private fun loadNext() {
+        if (pending >= 0 || leaving || loading) return
+        val last = sections.last()
+        val index = last.page.Next
+        if (index <= last.page.Index) return
+        tailError = ""
+        pending = index
+        session.Chapter(book.Id, index, true, { received ->
+            if (IsMounted && !leaving && sections.last() === last && pending == index) {
+                pending = -1
+                val next = section(received)
+                // Keep a few chapters for scrolling back, not the whole novel.
+                val at = sections.indexOf(current)
+                val trim = if (at >= 4) at - 2 else 0
+                for (old in sections.take(trim)) {
+                    if (panel === old) panel = null
+                    old.discussion.dispose()
+                }
+                sections = sections.drop(trim) + next
+                next.discussion.attach(received)
+                if (loading) jump(next)
+                else if (trim > 0) locatePage(false)
+                else afterAppend()
+            }
+        }, { reason ->
+            if (IsMounted && pending == index) {
+                pending = -1
+                tailError = reason
+                if (loading) problem = reason
+                loading = false
+            }
+        })
+    }
+
+    private fun jump(target: ChapterSection) {
+        problem = ""
+        compactToc = false
+        loading = false
+        val changed = target !== current
+        current = target
+        tocPage = page.Index / tocSize
+        needle = ""
+        if (changed || pos != 0) record(0, true)
+        panel?.discussion?.close()
+        locatePage(true)
+    }
+
     private fun go(index: Int) {
         if (index < 0 || loading || leaving) return
-        if (index == page.Index) {
-            scroll.JumpTo(0.0, 0.0)
-            if (pos != 0) record(0, true)
-            return
-        }
+        val cached = sections.firstOrNull { it.page.Index == index }
+        if (cached != null) { jump(cached); return }
         problem = ""
         loading = true
-        session.Chapter(book.Id, index, { received ->
-            page = received
-            paragraphs = received.Blocks()
-            discussion.attach(received)
-            loading = false
-            tocPage = index / tocSize
-            needle = ""
-            record(0, true)
-            locatePage(true)
+        // A click on Next while read-ahead is running reuses its response.
+        if (pending == index) return
+        pending = -1
+        session.Chapter(book.Id, index, false, { received ->
+            if (IsMounted && !leaving) {
+                for (part in sections) part.discussion.dispose()
+                panel = null
+                val target = section(received)
+                sections = listOf(target)
+                tailError = ""
+                target.discussion.attach(received)
+                jump(target)
+            }
         }, { reason -> problem = reason; loading = false })
     }
 
+    private fun cancelLoad() {
+        session.Cancel()
+        if (pending >= 0) tailError = "已取消加载"
+        pending = -1
+        loading = false
+    }
+
     private fun toggleToc() {
-        val wasOpen = discussion.visible
-        discussion.close()
-        showToc = wasOpen || !showToc
+        val visible = tocVisible
+        showType = false
+        if (!viewport.bothPanels) discussion.close()
+        showToc = !visible
         if (showToc) { needle = ""; tocPage = page.Index / tocSize }
         locatePage(true)
     }
 
     private fun returnToShelf() {
         if (leaving) return
-        session.Cancel()
-        loading = false
         leaving = true
+        cancelLoad()
         session.Flush { failure ->
             if (failure.isEmpty()) back(book)
             else { leaving = false; saveError = failure }
@@ -163,7 +310,7 @@ internal class Reading(
     }
 
     private fun showSearch() {
-        if (!showToc || discussion.visible) toggleToc()
+        if (!tocVisible) toggleToc()
         Root?.RequestAfterLayout { filter.Current?.Focus() }
     }
 
@@ -182,49 +329,77 @@ internal class Reading(
             if (event.Key != "Escape") return
             needle = ""
             tocPage = page.Index / tocSize
-            paper.Current?.Focus()
-        } else when (event.Key) {
+            if (viewport.dockToc) paper.Current?.Focus() else toggleToc()
+        } else if (event.Key == "Escape") {
+            when {
+                discussion.visible -> discussion.back()
+                covered -> toggleToc()
+                compact && showType -> showType = false
+                else -> returnToShelf()
+            }
+        } else if (covered) return
+        else when (event.Key) {
             "ArrowRight" -> go(page.Next)
             "ArrowLeft" -> go(page.Previous)
             "PageDown" -> scroll.scrollTo(scroll.OffsetY + scroll.ViewportSize.Height * 0.85)
             "PageUp" -> scroll.scrollTo(scroll.OffsetY - scroll.ViewportSize.Height * 0.85)
-            "Escape" -> if (discussion.visible) discussion.back() else returnToShelf()
             else -> return
         }
         event.PreventDefault()
     }
 
+    private fun toggleDiscussion() {
+        if (discussion.visible) discussion.close()
+        else if (discussion.failure.isNotBlank()) discussion.retrySummary()
+        else discussion.open(if (!discussion.has(-1) && discussion.has(-2)) -2 else -1, page.Title)
+    }
+
+    private fun UiScope.typeControls() {
+        HStack(2) {
+            symbol("minus", "减小字号") { adjust(size = fontPx - 1) }.disabled { fontPx <= 15 }.id("smaller")
+            Button("$fontPx") { adjust(size = 20) }.size(if (compact) 44 else 28).css("text-align:center;font-weight:500")
+                .id("size").accessibilityLabel("字号 $fontPx，点按恢复默认字号")
+            symbol("plus", "增大字号") { adjust(size = fontPx + 1) }.disabled { fontPx >= 30 }.id("larger")
+        }.classes("plate").padding(1).fixed()
+        HStack(2) {
+            Button("宋体") { adjust(serif = true) }.segment(song).width(46).id("song")
+            Button("黑体") { adjust(serif = false) }.segment(!song).width(46).id("sans")
+        }.classes("segments")
+        if (!compact) divider()
+        symbol(if (appearance.dark) "sun" else "moon", if (appearance.dark) "切换为浅色" else "切换为深色") {
+            appearance.select(if (appearance.dark) "light" else "dark")
+        }.id("night")
+    }
+
     private fun UiScope.readerToolbar() {
-        HStack(7) {
-            command("chevron-left", "书架") { returnToShelf() }.id("back")
-            symbol("panel-left", if (showToc && !discussion.visible) "隐藏目录" else "显示目录") { toggleToc() }
-                .id("toc").pressed(showToc && !discussion.visible)
-            divider()
-            Text(book.Name).classes("titlebar").single().expanded().css("margin-left:6px")
-            if (discussion.supported) {
-                command("message-square", if (discussion.visible) "收起评论" else "评论") {
-                    if (discussion.visible) discussion.close()
-                    else if (discussion.failure.isNotBlank()) discussion.retrySummary()
-                    else discussion.open(if (!discussion.has(-1) && discussion.has(-2)) -2 else -1, page.Title)
-                }.id("comments").pressed(discussion.visible)
-                    .disabled { !discussion.ready && discussion.failure.isEmpty() || loading }
+        val tocLabel = if (tocVisible) "隐藏目录" else "显示目录"
+        HStack(if (compact) 0 else 7) {
+            if (compact) symbol("chevron-left", "返回书架") { returnToShelf() }.id("back")
+            else {
+                command("chevron-left", "书架") { returnToShelf() }.id("back")
+                symbol("panel-left", tocLabel) { toggleToc() }.id("toc").pressed(tocVisible)
                 divider()
             }
-            HStack(2) {
-                symbol("minus", "减小字号") { adjust(size = fontPx - 1) }.disabled { fontPx <= 15 }.id("smaller")
-                Button("$fontPx") { adjust(size = 20) }.width(28).css("text-align:center;font-weight:500")
-                    .id("size").accessibilityLabel("字号 $fontPx，点按恢复默认字号")
-                symbol("plus", "增大字号") { adjust(size = fontPx + 1) }.disabled { fontPx >= 30 }.id("larger")
-            }.classes("plate").padding(1).fixed()
-            HStack(2) {
-                Button("宋体") { adjust(serif = true) }.segment(song).width(46).id("song")
-                Button("黑体") { adjust(serif = false) }.segment(!song).width(46).id("sans")
-            }.classes("segments")
-            divider()
-            symbol(if (appearance.dark) "sun" else "moon", if (appearance.dark) "切换为浅色" else "切换为深色") {
-                appearance.select(if (appearance.dark) "light" else "dark")
-            }.id("night")
-        }.toolbar("阅读工具")
+            Text(book.Name).classes("titlebar").single().expanded().css(if (compact) "" else "margin-left:6px")
+            if (compact) symbol("list", tocLabel) { toggleToc() }.id("toc").pressed(tocVisible)
+            if (discussion.supported) {
+                val label = if (discussion.visible) "收起评论" else "评论"
+                val action = if (compact) symbol("message-square", label) { toggleDiscussion() }
+                    else command("message-square", label) { toggleDiscussion() }
+                action.id("comments").pressed(discussion.visible)
+                    .disabled { !discussion.ready && discussion.failure.isEmpty() || loading }
+                if (!compact) divider()
+            }
+            if (compact) Button("Aa") {
+                discussion.close()
+                compactToc = false
+                showType = !showType
+            }.size(48).fontSize(18).classes("quiet").pressed(showType).id("typeset").accessibilityLabel("阅读排版")
+            else typeControls()
+        }.toolbar("阅读工具").key("reader-bar")
+        if (compact && showType) HStack(4) {
+            typeControls()
+        }.toolbar("阅读排版").key("typography").css("justify-content:space-evenly;height:60px")
     }
 
     private fun UiScope.contents() {
@@ -232,11 +407,13 @@ internal class Reading(
         val chapters = detail.Chapters.filter { term.isEmpty() || it.Title.contains(term, ignoreCase = true) }
         val end = ((chapters.size - 1) / tocSize).coerceAtLeast(0)
         val part = tocPage.coerceIn(0, end)
-        VStack(12) {
+        val overlay = !viewport.dockToc
+        VStack(if (overlay) 6 else 12) {
             HStack {
                 Text("目录").classes("heading")
                 Spacer()
                 Text("${chapters.size} 章").classes("hint")
+                if (overlay) symbol("x", "关闭目录") { toggleToc() }.id("close-toc")
             }.fixed().css("padding:0 5px")
             HStack(6) {
                 Icon("search").size(14)
@@ -245,7 +422,7 @@ internal class Reading(
                 if (needle.isNotEmpty()) symbol("x", "清除搜索") {
                     needle = ""; tocPage = page.Index / tocSize
                     filter.Current?.Focus()
-                }.size(28).id("clear-toc")
+                }.size(if (compact) 44 else 28).id("clear-toc")
             }.classes("field search").css("padding-right:3px")
             ScrollView(tocScroll, spacing = 3) {
                 if (chapters.isEmpty()) Text("没有匹配的章节").classes("note").padding(8)
@@ -258,7 +435,7 @@ internal class Reading(
                                 Text(chapter.Title).expanded().single()
                                 if (selected) Icon("book-open").size(14)
                             }.fillWidth()
-                        }.classes("nav").height(35).key(chapter.Index).id("toc-${chapter.Index}")
+                        }.classes("nav").height(if (compact) 48 else 35).key(chapter.Index).id("toc-${chapter.Index}")
                             .accessibilityLabel(chapter.Title).pressed(selected)
                         if (selected) row.classes("current").ref(currentRow)
                     }
@@ -271,58 +448,46 @@ internal class Reading(
                 Spacer()
                 symbol("chevron-right", "下页目录") { tocPage = part + 1 }.disabled { part == end }
             }.fixed()
-        }.width(234).classes("sidebar").padding(horizontal=13, vertical=18).id("chapters")
+        }.classes(if (overlay) "sidebar panel" else "sidebar").key("chapters").id("chapters")
+            .css(if (overlay) "width:100%" else "width:${viewport.tocWidth}px")
+            .padding(horizontal=if (overlay) ((viewport.width - 520) / 2).coerceAtLeast(16) else 13, vertical=if (overlay) 6 else 18)
             .configureElement { it.Role = Role.Navigation; it.AriaLabel = "章节目录" }
     }
 
     private fun UiScope.article() {
         ScrollView(scroll) {
-            VStack {
+            val width = pageWidth
+            for (part in sections) part.article(this, part === current, song, fontPx, width)
+            if (tailError.isNotEmpty()) {
                 HStack(10) {
-                    Text(page.Title).classes(if (song) "serif" else "sans").fontSize(28).bold().expanded()
-                        .id("chapter-heading").css("line-height:42px;min-width:0")
-                        .configureElement { it.Role = Role.Heading }
-                    if (discussion.has(-1)) discussion.badge(this, -1, page.Title)
-                }.fillWidth().fixed().css("margin-bottom:27px")
-                if (discussion.failure.isNotEmpty()) HStack(8) {
-                    Text("评论未加载　" + discussion.failure).classes("hint").single().expanded()
-                    Button("重试") { discussion.retrySummary() }.classes("link")
-                }.fixed().css("margin-bottom:8px")
-                for (para in paragraphs) {
-                    HStack(6) {
-                        SelectableText("　　" + para.Text).expanded()
-                            .classes(if (song) "prose serif" else "prose")
-                            .fontSize(fontPx).css("line-height:${fontPx * 18 / 10}px;min-width:0;overflow-wrap:anywhere")
-                        if (discussion.supported) {
-                            HStack {
-                                if (discussion.has(para.Number)) discussion.badge(this, para.Number, para.Text)
-                            }.width(55).fixed().css("justify-content:flex-end")
-                        }
-                    }.fillWidth().fixed().css("align-items:flex-end;margin-bottom:${fontPx / 2}px")
-                }
-                if (page.AuthorText.isNotBlank() || discussion.has(-3)) {
-                    VStack(6) {
-                        HStack {
-                            Text(page.AuthorName.ifBlank { "作家说" }).bold().single().expanded()
-                            if (discussion.has(-3)) discussion.badge(this, -3, page.AuthorText)
-                        }.fixed()
-                        if (page.AuthorText.isNotBlank()) Text(page.AuthorText).classes("note").fillWidth().fixed()
-                    }.classes("plate").css("margin-top:16px;padding:13px").fixed()
-                }
-                if (discussion.has(-2)) HStack {
-                    discussion.badge(this, -2, page.Title)
-                }.css("justify-content:center;margin-top:14px").fixed()
-                HStack(9) {
-                    Icon("book-open-check").size(15)
-                    Text(if (page.Next < 0) "已是最后一章" else "本章完").fontSize(13)
-                }.css("justify-content:center;margin-top:28px").classes("muted").fixed()
-            }.fillWidth().fixed().css("max-width:764px;padding:44px 48px 58px")
-        }.id("article").ref(paper).expanded().fillWidth().key("page-${page.Index}")
+                    Icon("circle-alert").size(15)
+                    Text("下一章加载失败　$tailError").classes("note").expanded().single()
+                    Button("重试") { loadNext() }.classes("outline").id("retry-next")
+                }.key("next-error").fillWidth().fixed().id("next-error")
+                    .css("max-width:764px;padding:20px ${if (width < 600) 16 else 48}px 36px")
+            } else if (pending >= 0) {
+                Text("正在加载下一章…").classes("hint").css("padding:22px 0 30px;text-align:center")
+                    .id("loading-next").key("loading-next").fixed()
+            }
+        }.id("article").ref(paper).expanded().fillWidth().key("article")
             .css("align-items:center;min-height:0;min-width:0;outline:none")
             .configureElement { it.TabIndex = 0; it.AriaLabel = "章节正文" }.onScroll { moved() }
     }
 
     private fun UiScope.footer() {
+        if (compact) {
+            HStack(4) {
+                symbol("chevron-left", "上一章") { go(page.Previous) }.id("prev").disabled { page.Previous < 0 || loading }
+                VStack {
+                    Text { positionLabel }.fillWidth().single().classes("secondary").id("position")
+                        .css("text-align:center;font-size:14px")
+                    Text { if (session.IsSample) "试读模式" else saveLabel.ifBlank { "已连接" } }
+                        .classes("hint").id("sync")
+                }.expanded().css("align-items:center;min-width:0")
+                symbol("chevron-right", "下一章") { go(page.Next) }.id("next").disabled { page.Next < 0 || loading }
+            }.classes("bottom")
+            return
+        }
         HStack(10) {
             command("chevron-left", "上一章") { go(page.Previous) }.id("prev")
                 .disabled { page.Previous < 0 || loading }
@@ -344,7 +509,7 @@ internal class Reading(
         val previous = page.Previous
         val next = page.Next
         Root?.installMenus(appearance, book.Name, {
-            item(if (showToc && !discussion.visible) "隐藏目录" else "显示目录", "Meta+Control+S") { toggleToc() }
+            item(if (tocVisible) "隐藏目录" else "显示目录", "Meta+Control+S") { toggleToc() }
             item("放大文字", "Meta+=", fontPx < 30) { adjust(size = fontPx + 1) }
             item("缩小文字", "Meta+-", fontPx > 15) { adjust(size = fontPx - 1) }
             item("默认字号", "Meta+0") { adjust(size = 20) }
@@ -359,7 +524,7 @@ internal class Reading(
     }
 
     override fun body() = ui {
-        effect(appearance.mode, page.Index, fontPx, showToc, loading, discussion.visible) { menus() }
+        effect(appearance.mode, page.Index, fontPx, tocVisible, loading, discussion.visible) { menus() }
         VStack {
             readerToolbar()
             if (problem.isNotEmpty() || saveError.isNotEmpty() || loading || leaving) {
@@ -372,22 +537,23 @@ internal class Reading(
                     }
                     Icon(if (loading || leaving) "clock" else "circle-alert").size(15)
                     Text(note).single().expanded().id("reader-status")
-                    if (loading) Button("取消") { session.Cancel(); loading = false }.classes("command")
+                    if (loading) Button("取消") { cancelLoad() }.classes("command")
                     else if (problem.isNotEmpty()) Button("关闭") { problem = "" }.classes("command")
                     else if (saveError.isNotEmpty()) {
                         Button("重试同步") { record(pos, true) }.classes("command")
                         Button("直接返回") { back(book) }.classes("quiet command")
                     }
-                }.padding(horizontal=24).height(40).fixed().classes("notice")
+                }.padding(horizontal=if (compact) 8 else 24).height(if (compact) 48 else 40).fixed().classes("notice")
             }
             HStack {
-                if (showToc && !discussion.visible) contents()
+                if (tocVisible && viewport.dockToc) contents()
                 VStack {
                     article()
                     footer()
-                }.expanded().fillHeight().css("min-width:0")
-                if (discussion.visible) discussion.panel(this)
-            }.expanded().css("min-height:0;align-items:stretch")
-        }.classes(appearance.classes).onKeyDown { keyPress(it) }
+                }.key("reading-pane").expanded().fillHeight().css("min-width:0").covered(covered)
+                if (tocVisible && !viewport.dockToc) contents()
+                if (discussion.visible) discussion.panel(this, viewport)
+            }.key("reading-body").expanded().css("min-height:0;align-items:stretch;position:relative")
+        }.screen(appearance, viewport).onKeyDown { keyPress(it) }
     }
 }

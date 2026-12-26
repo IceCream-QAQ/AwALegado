@@ -95,8 +95,12 @@ public sealed class Session : IDisposable
             done(pair.detail, pair.page);
         }, error);
 
-    public void Chapter(long id, int index, Action<Page> done, Action<string> error) =>
-        Request(ct => library.Read(id, index, ct), done, error);
+    // Both types of chapter load share one cancellable request slot. A jump
+    // supersedes a speculative read, but neither can cancel a progress write.
+    public void Chapter(long id, int index, bool background, Action<Page> done, Action<string> error) =>
+        Request(ct => library is AccountLibrary account
+            ? account.ReadChapter(id, index, background, ct)
+            : library.Read(id, index, ct), done, error);
 
     public void Save(Book book, Page page, int pos, bool immediate, Action<string> done)
     {
