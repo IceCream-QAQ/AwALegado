@@ -62,6 +62,10 @@ private fun preview(args: Array<String>) {
             host.Root.Input.DispatchClick(target)
             platform.RunFrame()
         }
+        fun systemBack() {
+            check(app.navigateBack()) { "Expected an in-app back target" }
+            pump()
+        }
         fun waitFor(id: String, text: String = "") {
             for (i in 0..500) {
                 pump()
@@ -184,6 +188,11 @@ private fun preview(args: Array<String>) {
             click("key-mode")
             check((checkNotNull(find("secret")) as InputElement).Value.isEmpty())
             saveFrame(host, "$prefix-key.png")
+            click("help")
+            check(find("help")?.GetAttribute("aria-expanded") == "true")
+            systemBack()
+            check(find("help")?.GetAttribute("aria-expanded") == "false")
+            check(!app.navigateBack()) { "The login root should defer to the system" }
             click("web-mode")
             check(find("secret") == null && find("username") == null)
             saveFrame(host, "$prefix-web.png")
@@ -328,7 +337,10 @@ private fun preview(args: Array<String>) {
             waitFor("comment-body-1", if (jwt) "那艘船" else "伏笔")
             check(find("comment-body-2") == null)
             saveFrame(host, "$prefix-replies.png")
-            click("review-back")
+            host.Root.FocusManager.ClearFocus()
+            systemBack()
+            waitFor("review-title", "第 2 段")
+            check(find("review-back") == null && find("review-more") != null)
             click("review-more")
             waitFor("comment-body-2", if (jwt) "第二页" else "手写信")
             waitFor("comments-end")
@@ -344,7 +356,7 @@ private fun preview(args: Array<String>) {
                 waitFor("review-title", "作家说")
                 waitFor("comment-body-0")
             }
-            click("close-reviews")
+            systemBack()
             check(find("reviews") == null)
             click("review--1")
             waitFor("comment-body-0")
@@ -363,6 +375,12 @@ private fun preview(args: Array<String>) {
             type("address", "http://127.0.0.1:18955")
             if (jwt) {
                 check(find("secret") == null)
+                click("connect")
+                waitFor("username")
+                checkField("username")
+                systemBack()
+                check(find("username") == null && find("secret") == null)
+                check((checkNotNull(find("address")) as InputElement).Value.isNotEmpty())
                 click("connect")
                 waitFor("username")
                 checkField("username")
@@ -387,20 +405,29 @@ private fun preview(args: Array<String>) {
         }
         waitFor("shelf")
         saveFrame(host, "$prefix-shelf.png")
+        if (live) check(!app.navigateBack()) { "System back must not disconnect a real account" }
         primary(PhysicalKey.KeyF)
         check(find("search")?.IsFocused == true) { "Find must work with no preceding click" }
         type("search", "湖")
         checkField("search")
         checkInlineAction("clear")
         check(find("book-1") != null && find("book-2") == null)
-        click("clear")
+        systemBack()
+        check(find("clear") == null && find("search")?.IsFocused == false)
         check(find("book-2") != null)
         openLibrary()
+        if (find("close-library") != null) {
+            systemBack()
+            check(find("library-sidebar") == null && find("shelf") != null)
+            openLibrary()
+        }
         if (OperatingSystem.IsMacOS()) menuAction("隐藏侧栏") else click("toggle-sidebar")
         check(find("library-sidebar") == null)
         click("toggle-sidebar")
         click("library-1")
         if (!live) check(find("book-1") == null)
+        systemBack()
+        check(find("book-1") != null && find("shelf") != null)
         openLibrary()
         click("library-2")
         if (!live) check(find("book-1") != null)
@@ -438,6 +465,24 @@ private fun preview(args: Array<String>) {
         if (live) check(find("comments") == null) // local TXT
         saveFrame(host, "$prefix-reading.png")
         resize?.reading()
+        val paper = checkNotNull(find("article"))
+        if (find("typeset") != null) {
+            click("typeset")
+            check(find("size") != null)
+            systemBack()
+            check(find("size") == null && find("article") === paper)
+        }
+        showToc()
+        type("chapter-search", "xxxxxxxx")
+        check(find("toc-0") == null)
+        systemBack()
+        checkChapter(0)
+        check(find("toc-0") != null && find("clear-toc") == null)
+        if (find("close-toc") != null) {
+            window.TypeKey(PhysicalKey.ArrowLeft, KeyModifiers.Alt)
+            pump()
+            check(find("chapters") == null && find("article") === paper)
+        }
         if (!live) checkReviews()
         checkContinuous()
         showTools()
@@ -481,7 +526,8 @@ private fun preview(args: Array<String>) {
         pump()
         scroll().JumpTo(0.0, y)
         pump()
-        click("back")
+        check(app.navigateBack())
+        check(app.navigateBack()) { "A second back request must wait for the pending save" }
         waitFor("shelf")
         if (live) click("book-1") else click("continue")
         waitFor("article")
@@ -518,9 +564,13 @@ private fun preview(args: Array<String>) {
             click("back")
             waitFor("shelf")
         }
-        openLibrary()
-        click("leave")
+        if (live) {
+            openLibrary()
+            click("leave")
+        } else systemBack()
         waitFor("connect")
+        check(!app.navigateBack())
+        println("PASS contextual back, nested panels, search, progress flush and root fallback")
         println("PASS live=$live login, appearance, focus, filters, shortcuts, reading, progress and disconnect")
     }
     app.close()

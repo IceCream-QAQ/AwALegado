@@ -314,8 +314,28 @@ internal class Reading(
         Root?.RequestAfterLayout { filter.Current?.Focus() }
     }
 
+    fun navigateBack() {
+        when {
+            leaving -> return
+            loading -> cancelLoad()
+            problem.isNotEmpty() -> problem = ""
+            discussion.visible -> discussion.back()
+            compact && showType -> showType = false
+            tocVisible && needle.isNotEmpty() -> {
+                needle = ""
+                tocPage = page.Index / tocSize
+                filter.Current?.Blur()
+                Root?.RequestAfterLayout { if (IsMounted) followToc() }
+            }
+            tocVisible && !viewport.dockToc -> toggleToc()
+            tocVisible && filter.Current?.IsFocused == true -> paper.Current?.Focus()
+            // A docked directory is part of the layout, not a navigation step.
+            else -> returnToShelf()
+        }
+    }
+
     private fun keyPress(event: KeyEvent) {
-        if (event.IsComposing) return
+        if (event.IsComposing || event.DefaultPrevented) return
         if (event.HasPrimaryModifier) {
             when (event.PhysicalKey) {
                 PhysicalKey.KeyF -> showSearch()
@@ -325,19 +345,7 @@ internal class Reading(
                 PhysicalKey.KeyS -> if ((event.Modifiers and KeyModifiers.Control) != KeyModifiers.None) toggleToc() else return
                 else -> return
             }
-        } else if (filter.Current?.IsFocused == true) {
-            if (event.Key != "Escape") return
-            needle = ""
-            tocPage = page.Index / tocSize
-            if (viewport.dockToc) paper.Current?.Focus() else toggleToc()
-        } else if (event.Key == "Escape") {
-            when {
-                discussion.visible -> discussion.back()
-                covered -> toggleToc()
-                compact && showType -> showType = false
-                else -> returnToShelf()
-            }
-        } else if (covered) return
+        } else if (filter.Current?.IsFocused == true || covered || event.Modifiers != KeyModifiers.None) return
         else when (event.Key) {
             "ArrowRight" -> go(page.Next)
             "ArrowLeft" -> go(page.Previous)

@@ -62,6 +62,13 @@ public sealed class SiteLoginView : Component
         controller.Navigate(start);
     }
 
+    public bool TryGoBack()
+    {
+        if (disposed || reading || !ready || !controller.CanGoBack) return false;
+        controller.GoBack();
+        return true;
+    }
+
     // This runs once on the user's explicit "连接书架" action. Check the
     // main document again at execution time, including SPA navigations.
     public void Connect(Action<string> handoff, Action<string> failed)

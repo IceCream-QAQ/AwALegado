@@ -1,6 +1,10 @@
 package awalegado
 
+import AwAUI.Platform.KeyModifiers
+import AwAUI.Platform.PhysicalKey
+import AwAUI.Platform.PointerButtons
 import AwAUI.UI.ImageSource
+import AwAUI.UI.KeyEvent
 import AwAUI.UI.Role
 import System.Threading.CancellationToken
 import System.Exception
@@ -38,8 +42,7 @@ class Home(private val isolated: Boolean = false) : View() {
     private var stored = false
     private var busy by state("")
     private var message by state("")
-    private var active: Detail? = null
-    private var opened: Page? = null
+    private var reader: Reading? = null
     private var screen by state("connect")
     private var session: Session? = null
     private var shelf by state(emptyArray<Book>())
@@ -62,12 +65,24 @@ class Home(private val isolated: Boolean = false) : View() {
         val root = checkNotNull(Root)
         appearance.attach(root)
         val stopMeasuring = viewport.observe(root)
-        // The shelf can be entered with no focused element. Register commands
-        // at the root so the first shortcut also works before the first click.
+        // Navigation works even if a panel just removed the focused control.
         val keys = root.Input.PreviewKeyDown.subscribe { event ->
-            if (screen == "shelf" && !event.DefaultPrevented) model.shortcut(event) { refresh() }
+            if (!event.DefaultPrevented && !event.IsComposing) {
+                if (isBackKey(event)) {
+                    if (event.IsRepeat || navigateBack()) {
+                        event.PreventDefault()
+                        event.StopPropagation()
+                    }
+                } else if (screen == "shelf") model.shortcut(event) { refresh() }
+            }
         }
-        releaseListeners = { stopMeasuring(); keys.close() }
+        val pointer = root.Input.PreviewPointerDown.subscribe { event ->
+            if (!event.DefaultPrevented && event.Button == PointerButtons.X1 && navigateBack()) {
+                event.PreventDefault()
+                event.StopPropagation()
+            }
+        }
+        releaseListeners = { stopMeasuring(); keys.close(); pointer.close() }
         if (isolated) return
         val vault = storage ?: return
         if (!vault.IsSupported) return
@@ -83,6 +98,49 @@ class Home(private val isolated: Boolean = false) : View() {
                 connect(false, if (account) credential.substringAfter("jwt:") else "")
             }
         } catch (_: Exception) { message = "无法读取系统钥匙串，请手动连接。" }
+    }
+
+    private fun isBackKey(event: KeyEvent): Boolean = when (event.Modifiers) {
+        KeyModifiers.None -> event.Key == "Escape" || event.Key == "BrowserBack" || event.Key == "GoBack"
+        KeyModifiers.Meta -> event.PhysicalKey == PhysicalKey.BracketLeft
+        // Alt+Left also moves by word in text fields.
+        KeyModifiers.Alt -> event.PhysicalKey == PhysicalKey.ArrowLeft && Root?.Input?.ActiveTextInputElement == null
+        else -> false
+    }
+
+    // A native back request pops one visible layer. Only the host decides
+    // what to do at the root. In particular, Back never clears a saved login.
+    fun navigateBack(): Boolean {
+        if (!IsMounted) return false
+        when (screen) {
+            "reading" -> reader?.navigateBack()
+            "website" -> {
+                if (busy.isNotEmpty() || siteView?.TryGoBack() != true) leaveWebsite()
+            }
+            "shelf" -> when {
+                model.overlay && model.sidebar -> model.sidebar = false
+                busy.isNotEmpty() || message.isNotEmpty() -> cancel()
+                model.navigateBack() -> return true
+                session?.IsSample == true -> disconnect()
+                else -> return false
+            }
+            "connect" -> when {
+                busy.isNotEmpty() || verification != null -> cancel()
+                help -> help = false
+                message.isNotEmpty() -> message = ""
+                exposed -> exposed = false
+                fieldsReady -> {
+                    endLogin()
+                    password = ""
+                    fieldsReady = false
+                    embedded = false
+                    Root?.FocusManager?.ClearFocus()
+                }
+                else -> return false
+            }
+            else -> return false
+        }
+        return true
     }
 
     private fun storeLogin(value: String?) {
@@ -346,9 +404,7 @@ class Home(private val isolated: Boolean = false) : View() {
                 }.classes("notice").height(36).fixed().padding(horizontal=22)
             }.key("login-notice").height(if (message.isEmpty()) 0 else 36).fixed()
             VStack { node(view) }.key("login-surface").expanded().fillWidth().css("min-height:0")
-        }.screen(appearance, viewport).onKeyDown {
-            if (!it.IsComposing && it.Key == "Escape") { leaveWebsite(); it.PreventDefault() }
-        }
+        }.screen(appearance, viewport)
     }
 
     private fun UiScope.credentials(waiting: Boolean) {
@@ -411,7 +467,7 @@ class Home(private val isolated: Boolean = false) : View() {
                     Text(if (help) "收起说明" else "如何获取")
                 }
             }.classes("link").id("help").accessibilityLabel("如何获取 API Key")
-                .configureElement { it.Attributes["aria-expanded"] = help.toString() }
+                .configureElement { it.Attributes["aria-expanded"] = if (help) "true" else "false" }
         }.height(if (viewport.compact && !account) 44 else 26).css("margin-top:9px")
         HStack(9) {
             Icon(if (account) "lock" else "key-round").size(15)
@@ -544,12 +600,7 @@ class Home(private val isolated: Boolean = false) : View() {
                         .opacity(if (appearance.dark) 0.67 else 1.0).configureElement { it.Role = Role.Presentation }
                 }.fillWidth().fillHeight().css("border-radius:13px;overflow:hidden;background-color:#101010")
             }.fillHeight().fixed().css("width:50%;padding:12px 12px 12px 0")
-        }.screen(appearance, viewport).onKeyDown { ev ->
-            if (!ev.IsComposing && ev.Key == "Escape" && (waiting || help)) {
-                if (waiting) cancel() else help = false
-                ev.PreventDefault()
-            }
-        }
+        }.screen(appearance, viewport)
     }
 
     private fun refresh() {
@@ -561,12 +612,17 @@ class Home(private val isolated: Boolean = false) : View() {
 
     private fun open(book: Book) {
         if (busy.isNotEmpty()) return
+        val connection = session ?: return
         message = ""
         busy = "正在打开《${book.Name}》"
-        session?.Open(book.Id, { detail, page ->
+        connection.Open(book.Id, { detail, page ->
             busy = ""
-            active = detail
-            opened = page
+            // Keep the mounted instance for native requests, independent of focus.
+            reader = Reading(appearance, viewport, connection, detail, page) { updated ->
+                shelf = shelf.map { if (it.Id == updated.Id) updated else it }.toTypedArray()
+                reader = null
+                screen = "shelf"
+            }
             screen = "reading"
         }, { fail(it) })
     }
@@ -611,14 +667,8 @@ class Home(private val isolated: Boolean = false) : View() {
         }
         if (screen == "connect") connectForm()
         else if (screen == "website") website(checkNotNull(siteView))
-        else if (screen == "reading") {
-            Reading(appearance, viewport, checkNotNull(session), checkNotNull(active), checkNotNull(opened)) { book ->
-                shelf = shelf.map { if (it.Id == book.Id) book else it }.toTypedArray()
-                active = null
-                opened = null
-                screen = "shelf"
-            }
-        } else library(appearance, model, checkNotNull(session), shelf, busy, message,
+        else if (screen == "reading") node(checkNotNull(reader))
+        else library(appearance, model, checkNotNull(session), shelf, busy, message,
             { refresh() }, { cancel() }, { disconnect() }, { open(it) })
     }
 }

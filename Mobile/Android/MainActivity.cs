@@ -3,6 +3,7 @@ using Android.Content.PM;
 using Android.Views;
 using AwAUI;
 using AwAUI.Android;
+using AwAUI.Platform;
 using AwAUI.UI;
 using AwAUI.WebView;
 using AwAUI.WebView.Android;
@@ -15,6 +16,9 @@ namespace AwALegado.Mobile;
         ConfigChanges.ScreenLayout | ConfigChanges.UiMode | ConfigChanges.FontScale)]
 public sealed class MainActivity : AwAUIActivity
 {
+    private IBackButtonService? back;
+    private awalegado.Home? home;
+
     protected override void Configure(AndroidAppBuilder builder)
     {
         AppTheme.Use(AppTheme.None);
@@ -22,5 +26,28 @@ public sealed class MainActivity : AwAUIActivity
         builder.UseStyleSheet(awalegado.StyleKt.styles);
     }
 
-    protected override Node CreateMainView(AppHostContext context) => new awalegado.Home(false);
+    protected override Node CreateMainView(AppHostContext context)
+    {
+        home = new awalegado.Home(false);
+        // AwAUI routes both the legacy button and Android 13+ committed
+        // back gestures here. A second dispatcher would pop two levels.
+        back = context.Platform.GetService<IBackButtonService>();
+        if (back != null) back.BackRequested += OnSystemBack;
+        return home;
+    }
+
+    private void OnSystemBack()
+    {
+        if (IsFinishing || home == null || home.navigateBack()) return;
+        // Keep an in-memory connection alive when leaving the root screen.
+        if (!MoveTaskToBack(true)) Finish();
+    }
+
+    protected override void OnDestroy()
+    {
+        if (back != null) back.BackRequested -= OnSystemBack;
+        back = null;
+        home = null;
+        base.OnDestroy();
+    }
 }

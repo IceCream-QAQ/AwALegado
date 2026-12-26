@@ -44,6 +44,18 @@ internal class ShelfModel(val viewport: Viewport) {
             searchField.Current?.Root?.RequestAfterLayout { searchField.Current?.Focus() }
         } else searchField.Current?.Focus()
     }
+    fun navigateBack(): Boolean {
+        when {
+            query.isNotEmpty() || searchField.Current?.IsFocused == true -> {
+                if (query.isNotEmpty()) reset()
+                searchField.Current?.Blur()
+            }
+            page > 0 -> page = 0
+            category != 0 -> choose(0)
+            else -> return false
+        }
+        return true
+    }
     fun shortcut(e: KeyEvent, reload: () -> Unit) {
         if (e.IsComposing) return
         if (e.HasPrimaryModifier) {
@@ -55,9 +67,6 @@ internal class ShelfModel(val viewport: Viewport) {
                 PhysicalKey.KeyS -> if ((e.Modifiers and KeyModifiers.Control) != KeyModifiers.None) sidebar = !sidebar else return
                 else -> return
             }
-        } else if (e.Key == "Escape" && overlay && drawer) drawer = false
-        else if (e.Key == "Escape" && searchField.Current?.IsFocused == true) {
-            if (query.isNotEmpty()) reset() else searchField.Current?.Blur()
         } else return
         e.PreventDefault()
     }
