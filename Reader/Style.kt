@@ -108,4 +108,10 @@ button:disabled { opacity:0.38; cursor:default; }
 .bottom { flex-shrink:0; height:48px; padding:0 20px; border-top:1px solid var(--line); }
 .plate { background-color:var(--soft); border-radius:7px; }
 .prose { color:var(--reading); }
+.discussion { width:322px; height:100%; flex-shrink:0; padding:0 17px;
+  background-color:var(--sidebar); border-left:1px solid var(--line); }
+.comment { padding:0 6px; height:28px; color:var(--secondary); border-radius:7px; }
+.comment:hover, .selectedComment { background-color:var(--selected); color:var(--foreground); }
+.commentBody { font-size:14px; line-height:22px; overflow-wrap:anywhere; }
+.avatar { align-items:center; justify-content:center; background-color:var(--selected); color:var(--secondary); }
 """

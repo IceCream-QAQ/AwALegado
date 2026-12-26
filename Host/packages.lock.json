@@ -273,6 +273,17 @@
           "AwAUI.Unicode": "0.3.8"
         }
       },
+      "AwAUI.WebView": {
+        "type": "Transitive",
+        "resolved": "0.3.8",
+        "contentHash": "oVZSzbqY5W4kc9qAyXIL4hE20++l91YjtcaKkVqSRA/O8OAzU+Y4d5ePCd0RaLy4EZelAPUa4OFltrbifDopqQ==",
+        "dependencies": {
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Graphics": "0.3.8",
+          "AwAUI.Platform": "0.3.8",
+          "AwAUI.UI": "0.3.8"
+        }
+      },
       "AwAUI.Win32": {
         "type": "Transitive",
         "resolved": "0.3.8",
@@ -316,9 +327,17 @@
         "type": "Project",
         "dependencies": {
           "AwALegado.Core": "[1.0.0, )",
+          "AwALegado.Verification": "[1.0.0, )",
           "DotKt.Stdlib": "[0.9.37, )",
           "evil-kt.kAwA": "[0.1.0-preview.1, 0.1.0-preview.1]",
           "evil-kt.kAwA.Icons": "[0.1.0-preview.1, 0.1.0-preview.1]"
+        }
+      },
+      "awalegado.verification": {
+        "type": "Project",
+        "dependencies": {
+          "AwALegado.Core": "[1.0.0, )",
+          "AwAUI.WebView": "[0.3.8, 0.3.8]"
         }
       }
     },

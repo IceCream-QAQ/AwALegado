@@ -5,6 +5,8 @@ import AwAUI.UI.Role
 import System.Threading.CancellationToken
 import System.Exception
 import Legado.*
+import Legado.Verification.CapView
+import Legado.Verification.SiteLoginView
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
@@ -13,6 +15,23 @@ private const val loginName = "AwALegado.OpenAPI.v1"
 class Home(private val isolated: Boolean = false) : View() {
     var address by state("")
     var apiKey by state("")
+    private var account by state(true)
+    private var webMode by state(false)
+    private var siteView: SiteLoginView? = null
+    private var fieldsReady by state(false)
+    private var embedded by state(false)
+    private val actionLabel get() = when {
+        webMode -> "打开原站登录页"
+        !account -> "连接书架"
+        !fieldsReady -> "继续"
+        else -> "登录并同步"
+    }
+    private var username by state("")
+    private var password by state("")
+    private val userField = ref()
+    private var login: SignIn? = null
+    private var verification by state<CapView?>(null)
+    private var capReady by state(false)
     private var exposed by state(false)
     private var remember by state(false)
     private var help by state(false)
@@ -56,79 +75,365 @@ class Home(private val isolated: Boolean = false) : View() {
             val saved = vault.GetAsync(loginName, CancellationToken.None).GetAwaiter().GetResult()
             if (!saved.isNullOrBlank() && saved.contains('\n')) {
                 address = saved.substringBefore('\n')
-                apiKey = saved.substringAfter('\n')
+                val credential = saved.substringAfter('\n')
+                account = credential.startsWith("jwt:")
+                if (!account) apiKey = credential
                 stored = true
                 remember = true
-                connect(false)
+                connect(false, if (account) credential.substringAfter("jwt:") else "")
             }
         } catch (_: Exception) { message = "无法读取系统钥匙串，请手动连接。" }
     }
 
-    private fun storeLogin(save: Boolean) {
-        if (!save && !stored) return
+    private fun storeLogin(value: String?) {
+        if (value == null && !stored) return
         try {
             val vault = storage
             if (vault == null || !vault.IsSupported) {
                 message = "当前系统无法使用安全存储，本次连接未保存。"
                 return
             }
-            if (save) {
-                vault.SetAsync(loginName, address.trim() + "\n" + apiKey.trim(), CancellationToken.None).GetAwaiter().GetResult()
+            if (value != null) {
+                // Use the original keychain entry for compatibility. The tagged
+                // second line is either jwt:<ticket> or a legacy lgd_ API key.
+                vault.SetAsync(loginName, address.trim() + "\n" + value, CancellationToken.None).GetAwaiter().GetResult()
             } else {
                 vault.RemoveAsync(loginName, CancellationToken.None).GetAwaiter().GetResult()
             }
-            stored = save
+            stored = value != null
         } catch (_: Exception) {
-            message = if (save) "写入钥匙串失败，本次连接未保存。" else "未能删除已保存的连接，请检查钥匙串。"
+            message = if (value != null) "写入钥匙串失败，本次连接未保存。" else "未能删除已保存的连接，请检查钥匙串。"
         }
     }
 
     private fun forget() {
-        storeLogin(false)
+        storeLogin(null)
         apiKey = ""
+        password = ""
         remember = false
     }
 
+    private fun endLogin() {
+        login?.Dispose()
+        login = null
+        verification = null
+    }
+
     fun close() {
+        endLogin()
         session?.Dispose()
         session = null
     }
 
     private fun cancel() {
         message = ""
+        endLogin()
         session?.Cancel()
         busy = ""
     }
 
     private fun fail(reason: String) {
+        endLogin()
         busy = ""
+        if (reason == AccountLibrary.Expired) {
+            if (screen == "shelf") disconnect() else if (screen == "connect") forget()
+        }
         message = reason
     }
 
-    private fun connect(sample: Boolean) {
+    private fun enter(connection: Session, saved: String) {
+        session = connection
+        busy = "正在同步书架"
+        connection.Shelf({ books ->
+            if (!connection.IsSample) storeLogin(if (remember) saved else null)
+            apiKey = ""
+            password = ""
+            exposed = false
+            busy = ""
+            shelf = books
+            screen = "shelf"
+        }, { fail(it) })
+    }
+
+    private fun signedIn(connection: Session, ticket: String) {
+        username = login?.Account ?: username
+        endLogin()
+        password = ""
+        enter(connection, "jwt:$ticket")
+    }
+
+    private fun submit(attempt: SignIn, proof: String) {
+        if (login !== attempt) return
+        verification = null
+        busy = "正在登录"
+        attempt.Submit(username, password, proof, { client, ticket -> signedIn(client, ticket) }, { fail(it) })
+    }
+
+    private fun connect(sample: Boolean, saved: String = "") {
         if (busy.isNotEmpty()) return
+        if (!sample && webMode && saved.isEmpty()) {
+            openWebsite()
+            return
+        }
         message = ""
         close()
+        exposed = false
         val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
         try {
-            val connection = Session(address, apiKey, sample) { task -> dispatcher.Post(task) }
-            session = connection
-            busy = "正在连接"
-            connection.Shelf({ books ->
-                if (!sample) storeLogin(remember)
-                apiKey = ""
-                exposed = false
-                busy = ""
-                shelf = books
-                screen = "shelf"
+            if (sample || !account) {
+                val key = apiKey.trim()
+                enter(Session(address, key, sample) { task -> dispatcher.Post(task) }, key)
+                return
+            }
+            val attempt = SignIn(address) { task -> dispatcher.Post(task) }
+            login = attempt
+            if (saved.isNotEmpty()) {
+                busy = "正在恢复登录"
+                attempt.Restore(saved, { client, ticket -> signedIn(client, ticket) }, { fail(it) })
+                return
+            }
+            if (!fieldsReady) {
+                // Resolve the login flow before asking for a password. Sites with
+                // Cap own the complete challenge, form and server verification.
+                busy = "正在检查登录方式"
+                attempt.Check({ challenge ->
+                    if (challenge.Required) openWebsite()
+                    else {
+                        busy = ""
+                        fieldsReady = true
+                        Root?.RequestAfterLayout { userField.Current?.Focus() }
+                    }
+                }, { fail(it) })
+                return
+            }
+            if (username.isBlank() || password.isEmpty()) {
+                fail("请输入用户名和密码。")
+                return
+            }
+            busy = "正在检查登录配置"
+            attempt.Check({ challenge ->
+                if (challenge.Required && !embedded) openWebsite()
+                else if (challenge.Required) {
+                    busy = "等待人机验证"
+                    capReady = false
+                    verification = CapView(challenge, appearance.dark,
+                        { proof -> submit(attempt, proof) },
+                        { reason ->
+                            if (login === attempt) {
+                                mode(true, true, fromChallenge = true)
+                                fail(reason)
+                            }
+                        }, { if (login === attempt) capReady = true })
+                } else submit(attempt, "")
             }, { fail(it) })
         } catch (ex: Exception) { fail(Session.Explain(ex)) }
+    }
+
+    private fun mode(useAccount: Boolean, web: Boolean = false, fromChallenge: Boolean = false) {
+        if (!fromChallenge && (busy.isNotEmpty() || account == useAccount && webMode == web)) return
+        account = useAccount
+        webMode = web
+        fieldsReady = false
+        embedded = false
+        password = ""
+        apiKey = ""
+        message = ""
+        help = false
+        exposed = false
+    }
+
+    private fun openWebsite() {
+        if (siteView != null) return
+        cancel()
+        close()
+        account = true
+        webMode = true
+        fieldsReady = false
+        embedded = false
+        exposed = false
+        password = ""
+        apiKey = ""
+        help = false
+        try {
+            val view = SiteLoginView(address) { status -> message = status }
+            siteView = view
+            screen = "website"
+            message = "正在打开登录页…"
+        } catch (ex: Exception) { fail(Session.Explain(ex)) }
+    }
+
+    private fun leaveWebsite() {
+        cancel()
+        siteView = null
+        screen = "connect"
+    }
+
+    private fun importLogin(view: SiteLoginView) {
+        if (busy.isNotEmpty() || view !== siteView) return
+        val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
+        busy = "确认登录中"
+        message = ""
+        view.Connect({ ticket ->
+            if (view === siteView) {
+                val attempt = SignIn(view.Address) { task -> dispatcher.Post(task) }
+                login = attempt
+                attempt.Restore(ticket, { client, verified ->
+                    if (view === siteView && attempt === login) {
+                        siteView = null
+                        screen = "connect"
+                        signedIn(client, verified)
+                    } else client.Dispose()
+                }, { reason ->
+                    if (view === siteView && attempt === login) fail(reason)
+                })
+            }
+        }, { reason ->
+            if (view === siteView) fail(reason)
+        })
+    }
+
+    private fun UiScope.website(view: SiteLoginView) {
+        val waiting = busy.isNotEmpty()
+        VStack {
+            HStack(10) {
+                command("chevron-left", "返回") { leaveWebsite() }.id("web-back")
+                divider()
+                Icon(if (view.Secure) "lock" else "circle-alert").size(15)
+                VStack(1) {
+                    Text(view.HostName).single().bold()
+                    if (!view.Secure) Text("HTTP · 仅在可信网络登录").classes("hint")
+                }.css("max-width:230px;min-width:0")
+                symbol("refresh-cw", "重新加载登录页") {
+                    message = "正在重新加载登录页…"
+                    view.Reload()
+                }.id("reload-web").disabled { waiting }
+                Spacer()
+                if (isolated) Text("本机自动测试 · 无需输入").classes("label")
+                Button("改用内置登录") {
+                    leaveWebsite()
+                    mode(true)
+                    fieldsReady = true
+                    embedded = true
+                    Root?.RequestAfterLayout { userField.Current?.Focus() }
+                }.classes("quiet command").id("use-embedded").disabled { waiting }
+                divider()
+                Text("在网页中登录后").classes("hint")
+                Button(action = { importLogin(view) }) {
+                    HStack(8) {
+                        Text(if (waiting) busy else "连接书架")
+                        Icon("arrow-right").size(14)
+                    }
+                }.classes("primary").height(32).id("use-web-session").disabled { waiting }
+            }.toolbar("网页登录")
+            // Keep both siblings mounted. Removing a preceding unkeyed row can
+            // unmount the live WKWebView and dispose its controller mid-login.
+            VStack {
+                if (message.isNotEmpty()) HStack(7) {
+                    Icon("info").size(15)
+                    Text(message).expanded().single().id("web-status")
+                }.classes("notice").height(36).fixed().padding(horizontal=22)
+            }.key("login-notice").height(if (message.isEmpty()) 0 else 36).fixed()
+            VStack { node(view) }.key("login-surface").expanded().fillWidth().css("min-height:0")
+        }.classes(appearance.classes).onKeyDown {
+            if (!it.IsComposing && it.Key == "Escape") { leaveWebsite(); it.PreventDefault() }
+        }
+    }
+
+    private fun UiScope.credentials(waiting: Boolean) {
+        HStack(2) {
+            Button("账号登录") { mode(true) }.segment(account && !webMode).expanded().id("account-mode").disabled { waiting }
+            Button("网页登录") { mode(true, true) }.segment(webMode).expanded().id("web-mode").disabled { waiting }
+            Button("API Key") { mode(false) }.segment(!account).expanded().id("key-mode").disabled { waiting }
+        }.classes("segments").fillWidth().css("margin-top:18px")
+        HStack {
+            Text("服务器地址").classes("label")
+            Spacer()
+            if (address.startsWith("http://", ignoreCase = true) && !address.startsWith("http://127.0.0.1")
+                && !address.startsWith("http://localhost")) Text("公网请使用 HTTPS").classes("hint")
+        }.height(26).css("margin-top:12px")
+        HStack(9) {
+            Icon("server").size(15)
+            TextField("http://localhost:8955", address) {
+                if (it != address) {
+                    apiKey = ""
+                    username = ""
+                    password = ""
+                    exposed = false
+                    embedded = false
+                    fieldsReady = false
+                }
+                address = it
+                message = ""
+            }.id("address").expanded().disabled { waiting }.accessibilityLabel("服务器地址")
+                .onSubmit { if (webMode || account && !fieldsReady) connect(false) else if (account) userField.Current?.Focus() else keyField.Current?.Focus() }
+        }.classes("field").css("margin-top:3px")
+        if (webMode) {
+            HStack(10) {
+                Icon("shield-check").size(17)
+                Text("在原站网页完成登录和人机验证。看到书架后，点击右上角「连接书架」使用本次会话。")
+                    .classes("note").expanded()
+            }.padding(12).classes("plate").fixed().css("margin-top:15px")
+            return
+        }
+        if (account && !fieldsReady) {
+            Text("填写地址后自动检测登录方式。需要人机验证时，将在应用内打开原站登录页。")
+                .classes("hint").fillWidth().fixed().css("margin-top:9px")
+            return
+        }
+        if (account) {
+            Text("用户名").classes("label").css("margin-top:13px;margin-bottom:6px")
+            HStack(9) {
+                Icon("user-round").size(15)
+                TextField("Legado Web 用户名", username) { username = it; message = "" }
+                    .id("username").ref(userField).expanded().disabled { waiting }.accessibilityLabel("用户名")
+                    .onSubmit { keyField.Current?.Focus() }
+            }.classes("field")
+        }
+        val label = if (account) "密码" else "API Key"
+        HStack {
+            Text(label).classes("label")
+            Spacer()
+            if (!account) Button(action = { help = !help }) {
+                HStack(4) {
+                    Icon("circle-help").size(13)
+                    Text(if (help) "收起说明" else "如何获取")
+                }
+            }.classes("link").id("help").accessibilityLabel("如何获取 API Key")
+                .configureElement { it.Attributes["aria-expanded"] = help.toString() }
+        }.height(26).css("margin-top:9px")
+        HStack(9) {
+            Icon(if (account) "lock" else "key-round").size(15)
+            TextField(if (account) "输入密码" else "输入 lgd_ 开头的密钥", if (account) password else apiKey) {
+                if (account) password = it else apiKey = it
+                message = ""
+            }.apply { InputType = if (exposed) "text" else "password"; IsSensitive = true }
+                .expanded().key(label).id("secret").ref(keyField).accessibilityLabel(label)
+                .disabled { waiting }.onSubmit { connect(false) }
+            symbol(if (exposed) "eye-off" else "eye", if (exposed) "隐藏$label" else "显示$label") {
+                exposed = !exposed
+            }.id("reveal").pressed(exposed).disabled { waiting }
+        }.classes("field").css("margin-top:3px;padding-right:4px")
+        if (help) Text("在网页版打开「我的 → API Key」，创建并复制密钥。")
+            .classes("hint").css("margin-top:6px")
+    }
+
+    private fun UiScope.verify(view: CapView) {
+        Icon("shield-check").size(27)
+        Text("完成人机验证").classes("h1").css("margin-top:14px")
+        Text { if (capReady) "请在下方完成验证，成功后将自动继续登录。" else "正在加载验证组件…" }
+            .id("cap-status").classes("note").css("margin:7px 0 18px")
+        node(view)
+        Button("改用原站网页登录") { openWebsite() }.classes("outline").fillWidth().id("cap-web").css("margin-top:16px")
+        Button("取消登录") { cancel() }.classes("link").fillWidth().id("cancel-verification").css("margin-top:9px")
     }
 
     private fun disconnect() {
         message = ""
         if (session?.IsSample == false) forget()
         close()
+        username = ""
+        fieldsReady = false
+        embedded = false
         busy = ""
         model.choose(0)
         shelf = emptyArray<Book>()
@@ -147,82 +452,49 @@ class Home(private val isolated: Boolean = false) : View() {
                 ScrollView {
                     VStack {
                         VStack {
-                            Text("连接书架").classes("h1").configureElement { it.Role = Role.Heading }
-                            Text("连接 Legado Web，同步书架与阅读进度。")
-                                .classes("note").css("margin-top:6px")
-                            HStack {
-                                Text("服务器地址").classes("label")
-                                Spacer()
-                                if (address.startsWith("http://", ignoreCase = true) && !address.startsWith("http://127.0.0.1")
-                                    && !address.startsWith("http://localhost")) Text("公网请使用 HTTPS").classes("hint")
-                            }.height(28).css("margin-top:21px")
-                            HStack(9) {
-                                Icon("server").size(15)
-                                TextField("http://localhost:8955", address) {
-                                    if (stored && it != address) apiKey = ""
-                                    address = it
-                                    message = ""
-                                }.id("address").expanded().disabled { waiting }.accessibilityLabel("服务器地址")
-                                    .onSubmit { keyField.Current?.Focus() }
-                            }.classes("field").css("margin-top:3px")
-                            HStack {
-                                Text("API Key").classes("label")
-                                Spacer()
-                                Button(action = { help = !help }) {
-                                    HStack(4) {
-                                        Icon("circle-help").size(13)
-                                        Text(if (help) "收起说明" else "如何获取")
-                                    }
-                                }.classes("link").id("help").accessibilityLabel("如何获取 API Key")
-                                    .configureElement { it.Attributes["aria-expanded"] = help.toString() }
-                            }.css("margin-top:13px")
-                            HStack(9) {
-                                Icon("key-round").size(15)
-                                TextField("输入 lgd_ 开头的密钥", apiKey) { apiKey = it; message = "" }
-                                    .apply { InputType = if (exposed) "text" else "password"; IsSensitive = true }
-                                    .expanded().id("secret").ref(keyField).accessibilityLabel("API Key")
-                                    .disabled { waiting }.onSubmit { connect(false) }
-                                symbol(if (exposed) "eye-off" else "eye", if (exposed) "隐藏密钥" else "显示密钥") {
-                                    exposed = !exposed
-                                }.id("reveal").pressed(exposed)
-                            }.classes("field").css("margin-top:3px;padding-right:4px")
-                            if (help) Text("在网页版打开「我的 → API Key」，创建并复制密钥。")
-                                .classes("hint").css("margin-top:7px")
-                            HStack {
-                                Button(action = { remember = !remember }) {
+                            val cap = verification
+                            if (cap != null) verify(cap)
+                            else {
+                                Text(if (webMode) "使用网页登录" else if (account) "登录 Legado Web" else "连接书架").classes("h1").configureElement { it.Role = Role.Heading }
+                                Text(if (account) "同步书架、阅读进度，查看段评与章评。" else "使用开放接口同步书架与进度，评论需账号登录。")
+                                    .classes("note").css("margin-top:5px")
+                                credentials(waiting)
+                                HStack {
+                                    Button(action = { remember = !remember }) {
+                                        HStack(8) {
+                                            VStack {
+                                                if (remember) Icon("check").size(12)
+                                            }.classes(if (remember) "check checked" else "check")
+                                            Text(if (account) "记住登录状态" else "保存到系统钥匙串").fontSize(13)
+                                        }
+                                    }.classes("link").id("remember").disabled { waiting }
+                                        .accessibilityLabel(if (account) "将登录凭据保存到系统钥匙串" else "保存到系统钥匙串").configureElement {
+                                            it.Role = Role.CheckBox
+                                            it.Attributes["aria-checked"] = remember.toString()
+                                        }
+                                    Spacer()
+                                    if (stored && !waiting) Button("忘记连接") {
+                                        message = ""
+                                        forget()
+                                    }.classes("link")
+                                }.css("margin-top:10px")
+                                if (message.isNotEmpty()) HStack(8) {
+                                    Icon("circle-alert").size(15)
+                                    Text(message).expanded().id("error")
+                                }.classes("notice").padding(10).cornerRadius(7).css("margin-top:8px")
+                                    .configureElement { it.Role = Role.Alert }
+                                Button(action = { if (waiting) cancel() else connect(false) }) {
                                     HStack(8) {
-                                        VStack {
-                                            if (remember) Icon("check").size(12)
-                                        }.classes(if (remember) "check checked" else "check")
-                                        Text("保存到系统钥匙串").fontSize(13)
+                                        Text(if (waiting) "$busy，点击取消" else actionLabel)
+                                        Icon(if (waiting) "x" else "arrow-right").size(15)
                                     }
-                                }.classes("link").id("remember").disabled { waiting }
-                                    .accessibilityLabel("保存到系统钥匙串").configureElement {
-                                        it.Role = Role.CheckBox
-                                        it.Attributes["aria-checked"] = remember.toString()
-                                    }
-                                Spacer()
-                                if (stored && !waiting) Button("忘记连接") {
-                                    message = ""
-                                    forget()
-                                }.classes("link")
-                            }.css("margin-top:10px")
-                            if (message.isNotEmpty()) HStack(8) {
-                                Icon("circle-alert").size(15)
-                                Text(message).expanded().id("error")
-                            }.classes("notice").padding(10).cornerRadius(7).css("margin-top:8px")
-                                .configureElement { it.Role = Role.Alert }
-                            Button(action = { if (waiting) cancel() else connect(false) }) {
-                                HStack(8) {
-                                    Text(if (waiting) "正在连接，点击取消" else "连接书架")
-                                    Icon(if (waiting) "x" else "arrow-right").size(15)
-                                }
-                            }.classes("primary").id("connect").fillWidth().css("margin-top:18px")
-                            Button(action = { connect(true) }) {
-                                HStack(7) { Icon("book-open").size(15); Text("打开试读书架") }
-                            }.classes("outline").fillWidth().css("margin-top:10px").id("sample").disabled { waiting }
+                                }.classes("primary").id("connect").fillWidth().css("margin-top:18px")
+                                Button(action = { connect(true) }) {
+                                    HStack(7) { Icon("book-open").size(15); Text("打开试读书架") }
+                                }.classes("outline").fillWidth().css("margin-top:10px").id("sample").disabled { waiting }
+                            }
                         }.fixed().css("width:100%;max-width:344px")
-                    }.fixed().fillWidth().css("align-items:center;justify-content:center;min-height:100%;padding:24px 36px 70px")
+                    }.fixed().fillWidth().css("align-items:center;justify-content:center;min-height:100%;padding:18px 36px 48px")
                 }.expanded().css("min-height:0")
             }.expanded().fillHeight().css("min-width:0")
             VStack {
@@ -261,10 +533,18 @@ class Home(private val isolated: Boolean = false) : View() {
     private fun menus() {
         val root = Root ?: return
         if (screen == "connect") {
-            root.installMenus(appearance, "AwALegado", {}) {
+            root.installMenus(appearance, if (isolated) "本机自动测试 · 无需操作" else "AwALegado", {}) {
                 group("书架") {
-                    item("连接书架", enabled = busy.isEmpty()) { connect(false) }
+                    item(actionLabel, enabled = busy.isEmpty()) { connect(false) }
                     item("打开试读书架", enabled = busy.isEmpty()) { connect(true) }
+                }
+            }
+        } else if (screen == "website") {
+            root.installMenus(appearance, if (isolated) "本机自动测试 · 无需操作" else "网页登录", {}) {
+                group("网页登录") {
+                    item("返回登录方式") { leaveWebsite() }
+                    item("重新加载", "Meta+R", busy.isEmpty()) { siteView?.Reload() }
+                    item("连接书架", enabled = busy.isEmpty()) { siteView?.let { importLogin(it) } }
                 }
             }
         } else if (screen == "shelf") {
@@ -283,8 +563,9 @@ class Home(private val isolated: Boolean = false) : View() {
     }
 
     override fun body() = ui {
-        effect(screen, appearance.mode, model.sidebar, model.listing, busy) { menus() }
+        effect(screen, appearance.mode, model.sidebar, model.listing, busy, account, webMode, fieldsReady) { menus() }
         if (screen == "connect") connectForm()
+        else if (screen == "website") website(checkNotNull(siteView))
         else if (screen == "reading") {
             Reading(appearance, checkNotNull(session), checkNotNull(active), checkNotNull(opened)) { book ->
                 shelf = shelf.map { if (it.Id == book.Id) book else it }.toTypedArray()

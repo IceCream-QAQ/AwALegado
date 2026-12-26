@@ -68,6 +68,7 @@ foreach (var code in new[]{ HttpStatusCode.Unauthorized, HttpStatusCode.BadGatew
 }
 Console.WriteLine("PASS OpenAPI, headers, base paths, invalid responses, navigation and payloads");
 
+await AccountChecks.Run();
 var db = new WriteProbe();
 var writer = new ProgressWriter(db);
 var old = writer.Queue(1, new Progress(2, 2111, "二"), false);

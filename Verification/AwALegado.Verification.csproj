@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AwAUI.WebView" Version="[0.3.8]" />
+    <ProjectReference Include="../Core/AwALegado.Core.csproj" />
+    <EmbeddedResource Include="vendor/*" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

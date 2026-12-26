@@ -19,3 +19,8 @@ https://github.com/dotnet/runtime
 
 AwALegado connects to the separately installed kukume/legado-web service
 over its OpenAPI. Neither the server nor the Legado rule engine is bundled.
+
+Cap widget 0.1.69 and @cap.js/wasm 0.0.8
+Copyright 2025 Tiago. Apache License 2.0, see Cap.txt and Apache-2.0.txt.
+https://github.com/tiagozip/cap
+The three assets under Verification/vendor are unmodified npm package files.

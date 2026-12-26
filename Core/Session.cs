@@ -12,6 +12,18 @@ public sealed class Session : IDisposable
     private CancellationTokenSource? request;
     private bool closed;
     public bool IsSample { get; }
+    public bool IsAccount => library is AccountLibrary;
+    public ChapterReviews? Reviews(Book book, Page page) =>
+        book.HasReview && library is IReviewSource source ? new ChapterReviews(source, page, dispatch) : null;
+
+    internal Session(AccountLibrary account, Action<Action> dispatch)
+    {
+        this.dispatch = dispatch;
+        library = account;
+        Label = account.Label;
+        saves = new ProgressWriter(library);
+    }
+
     public string Label { get; }
     public static readonly byte[] Artwork = Resources.Read("Paper.png");
 

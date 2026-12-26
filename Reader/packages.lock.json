@@ -145,8 +145,26 @@
         "resolved": "0.3.8",
         "contentHash": "xe2AqhtovISSn9kxeTXUDVn14n8JzIaQLlMkrxngS4Jp836/0oURcrUC6O8CEOg5mAXw3e7sa08vzfgQfOyweQ=="
       },
+      "AwAUI.WebView": {
+        "type": "Transitive",
+        "resolved": "0.3.8",
+        "contentHash": "oVZSzbqY5W4kc9qAyXIL4hE20++l91YjtcaKkVqSRA/O8OAzU+Y4d5ePCd0RaLy4EZelAPUa4OFltrbifDopqQ==",
+        "dependencies": {
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Graphics": "0.3.8",
+          "AwAUI.Platform": "0.3.8",
+          "AwAUI.UI": "0.3.8"
+        }
+      },
       "awalegado.core": {
         "type": "Project"
+      },
+      "awalegado.verification": {
+        "type": "Project",
+        "dependencies": {
+          "AwALegado.Core": "[1.0.0, )",
+          "AwAUI.WebView": "[0.3.8, 0.3.8]"
+        }
       }
     },
     "net10.0/osx-arm64": {}

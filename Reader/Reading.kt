@@ -24,7 +24,7 @@ internal class Reading(
 ) : View() {
     private val book = detail.Book
     private var page by state(initial)
-    private var paragraphs = initial.Paragraphs()
+    private var paragraphs = initial.Blocks()
     private var pos = if (book.DurChapterIndex == initial.Index) book.DurChapterPos.coerceIn(0, 10000) else 0
     private var positionLabel by state("")
     private var saveLabel by state("")
@@ -45,6 +45,12 @@ internal class Reading(
     private var aligning = true
     private var ignoreY = -1.0
     private var sequence = 0
+    private val discussion = Discussion(session, book) { locatePage(false) }
+
+    override fun onDisappear() {
+        discussion.dispose()
+    }
+
     override fun onAppear() {
         val pref = Root?.Platform?.Preferences
         if (pref != null && pref.IsSupported) {
@@ -54,6 +60,7 @@ internal class Reading(
             } catch (_: Exception) { }
         }
         book.TotalChapterNum = detail.Chapters.size
+        discussion.attach(page)
         locatePage(true)
         if (book.DurChapterIndex != page.Index || (session.IsSample && !book.Started)) record(0, true)
         else showPosition()
@@ -126,7 +133,8 @@ internal class Reading(
         loading = true
         session.Chapter(book.Id, index, { received ->
             page = received
-            paragraphs = received.Paragraphs()
+            paragraphs = received.Blocks()
+            discussion.attach(received)
             loading = false
             tocPage = index / tocSize
             needle = ""
@@ -136,7 +144,9 @@ internal class Reading(
     }
 
     private fun toggleToc() {
-        showToc = !showToc
+        val wasOpen = discussion.visible
+        discussion.close()
+        showToc = wasOpen || !showToc
         if (showToc) { needle = ""; tocPage = page.Index / tocSize }
         locatePage(true)
     }
@@ -153,7 +163,7 @@ internal class Reading(
     }
 
     private fun showSearch() {
-        if (!showToc) toggleToc()
+        if (!showToc || discussion.visible) toggleToc()
         Root?.RequestAfterLayout { filter.Current?.Focus() }
     }
 
@@ -178,7 +188,7 @@ internal class Reading(
             "ArrowLeft" -> go(page.Previous)
             "PageDown" -> scroll.scrollTo(scroll.OffsetY + scroll.ViewportSize.Height * 0.85)
             "PageUp" -> scroll.scrollTo(scroll.OffsetY - scroll.ViewportSize.Height * 0.85)
-            "Escape" -> returnToShelf()
+            "Escape" -> if (discussion.visible) discussion.back() else returnToShelf()
             else -> return
         }
         event.PreventDefault()
@@ -187,10 +197,19 @@ internal class Reading(
     private fun UiScope.readerToolbar() {
         HStack(7) {
             command("chevron-left", "书架") { returnToShelf() }.id("back")
-            symbol("panel-left", if (showToc) "隐藏目录" else "显示目录") { toggleToc() }
-                .id("toc").pressed(showToc)
+            symbol("panel-left", if (showToc && !discussion.visible) "隐藏目录" else "显示目录") { toggleToc() }
+                .id("toc").pressed(showToc && !discussion.visible)
             divider()
             Text(book.Name).classes("titlebar").single().expanded().css("margin-left:6px")
+            if (discussion.supported) {
+                command("message-square", if (discussion.visible) "收起评论" else "评论") {
+                    if (discussion.visible) discussion.close()
+                    else if (discussion.failure.isNotBlank()) discussion.retrySummary()
+                    else discussion.open(if (!discussion.has(-1) && discussion.has(-2)) -2 else -1, page.Title)
+                }.id("comments").pressed(discussion.visible)
+                    .disabled { !discussion.ready && discussion.failure.isEmpty() || loading }
+                divider()
+            }
             HStack(2) {
                 symbol("minus", "减小字号") { adjust(size = fontPx - 1) }.disabled { fontPx <= 15 }.id("smaller")
                 Button("$fontPx") { adjust(size = 20) }.width(28).css("text-align:center;font-weight:500")
@@ -259,14 +278,40 @@ internal class Reading(
     private fun UiScope.article() {
         ScrollView(scroll) {
             VStack {
-                Text(page.Title).classes(if (song) "serif" else "sans").fontSize(28).bold()
-                    .id("chapter-heading").fixed().css("line-height:42px;margin-bottom:27px")
-                    .configureElement { it.Role = Role.Heading }
+                HStack(10) {
+                    Text(page.Title).classes(if (song) "serif" else "sans").fontSize(28).bold().expanded()
+                        .id("chapter-heading").css("line-height:42px;min-width:0")
+                        .configureElement { it.Role = Role.Heading }
+                    if (discussion.has(-1)) discussion.badge(this, -1, page.Title)
+                }.fillWidth().fixed().css("margin-bottom:27px")
+                if (discussion.failure.isNotEmpty()) HStack(8) {
+                    Text("评论未加载　" + discussion.failure).classes("hint").single().expanded()
+                    Button("重试") { discussion.retrySummary() }.classes("link")
+                }.fixed().css("margin-bottom:8px")
                 for (para in paragraphs) {
-                    SelectableText("　　$para").fillWidth().fixed()
-                        .classes(if (song) "prose serif" else "prose")
-                        .fontSize(fontPx).css("line-height:${fontPx * 18 / 10}px;margin-bottom:${fontPx / 2}px;overflow-wrap:anywhere")
+                    HStack(6) {
+                        SelectableText("　　" + para.Text).expanded()
+                            .classes(if (song) "prose serif" else "prose")
+                            .fontSize(fontPx).css("line-height:${fontPx * 18 / 10}px;min-width:0;overflow-wrap:anywhere")
+                        if (discussion.supported) {
+                            HStack {
+                                if (discussion.has(para.Number)) discussion.badge(this, para.Number, para.Text)
+                            }.width(55).fixed().css("justify-content:flex-end")
+                        }
+                    }.fillWidth().fixed().css("align-items:flex-end;margin-bottom:${fontPx / 2}px")
                 }
+                if (page.AuthorText.isNotBlank() || discussion.has(-3)) {
+                    VStack(6) {
+                        HStack {
+                            Text(page.AuthorName.ifBlank { "作家说" }).bold().single().expanded()
+                            if (discussion.has(-3)) discussion.badge(this, -3, page.AuthorText)
+                        }.fixed()
+                        if (page.AuthorText.isNotBlank()) Text(page.AuthorText).classes("note").fillWidth().fixed()
+                    }.classes("plate").css("margin-top:16px;padding:13px").fixed()
+                }
+                if (discussion.has(-2)) HStack {
+                    discussion.badge(this, -2, page.Title)
+                }.css("justify-content:center;margin-top:14px").fixed()
                 HStack(9) {
                     Icon("book-open-check").size(15)
                     Text(if (page.Next < 0) "已是最后一章" else "本章完").fontSize(13)
@@ -299,7 +344,7 @@ internal class Reading(
         val previous = page.Previous
         val next = page.Next
         Root?.installMenus(appearance, book.Name, {
-            item(if (showToc) "隐藏目录" else "显示目录", "Meta+Control+S") { toggleToc() }
+            item(if (showToc && !discussion.visible) "隐藏目录" else "显示目录", "Meta+Control+S") { toggleToc() }
             item("放大文字", "Meta+=", fontPx < 30) { adjust(size = fontPx + 1) }
             item("缩小文字", "Meta+-", fontPx > 15) { adjust(size = fontPx - 1) }
             item("默认字号", "Meta+0") { adjust(size = 20) }
@@ -314,7 +359,7 @@ internal class Reading(
     }
 
     override fun body() = ui {
-        effect(appearance.mode, page.Index, fontPx, showToc, loading) { menus() }
+        effect(appearance.mode, page.Index, fontPx, showToc, loading, discussion.visible) { menus() }
         VStack {
             readerToolbar()
             if (problem.isNotEmpty() || saveError.isNotEmpty() || loading || leaving) {
@@ -336,11 +381,12 @@ internal class Reading(
                 }.padding(horizontal=24).height(40).fixed().classes("notice")
             }
             HStack {
-                if (showToc) contents()
+                if (showToc && !discussion.visible) contents()
                 VStack {
                     article()
                     footer()
                 }.expanded().fillHeight().css("min-width:0")
+                if (discussion.visible) discussion.panel(this)
             }.expanded().css("min-height:0;align-items:stretch")
         }.classes(appearance.classes).onKeyDown { keyPress(it) }
     }

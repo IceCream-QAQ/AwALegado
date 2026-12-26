@@ -18,6 +18,7 @@ public sealed class Book
     public int DurChapterIndex { get; set; }
     public int DurChapterPos { get; set; }
     public long DurChapterTime { get; set; }
+    public bool HasReview { get; init; }
     public bool IsLocal { get; init; }
     public bool IsAudio { get; init; }
     public bool IsVideo { get; init; }
@@ -57,21 +58,30 @@ public sealed record Detail(Book Book, Chapter[] Chapters)
 }
 public sealed record Page(long BookId, int Index, string Title, string Content, int? PrevIndex, int? NextIndex)
 {
-    public string[] Paragraphs()
+    [JsonIgnore] public string AuthorText { get; init; } = "";
+    [JsonIgnore] public string AuthorName { get; init; } = "";
+    public string[] Paragraphs() => Blocks().Select(p => p.Text).ToArray();
+    public ParagraphBlock[] Blocks()
     {
-        var result = new List<string>();
+        var result = new List<ParagraphBlock>();
+        int number = 0;
         foreach (var raw in Content.ReplaceLineEndings("\n").Split('\n'))
         {
             var line = raw.Trim();
+            if (line.Length == 0) continue;
+            // Number nonempty source lines BEFORE filtering markup. A removed
+            // line or an inline image must not move comments to the next paragraph.
+            number++;
             if (line.Contains('<')) line = InlineMarkup.Tags().Replace(line,
                 m => m.Value.StartsWith("<img", StringComparison.OrdinalIgnoreCase) ? "〔插图〕" : "");
-            if (line.Length != 0) result.Add(line);
+            if (!string.IsNullOrWhiteSpace(line)) result.Add(new(number, line));
         }
         return result.ToArray();
     }
     [JsonIgnore] public int Previous => PrevIndex ?? -1;
     [JsonIgnore] public int Next => NextIndex ?? -1;
 }
+public sealed record ParagraphBlock(int Number, string Text);
 public sealed record Progress(int Index, int Pos, string Title);
 internal sealed record Acknowledgement(bool Ok);
 internal sealed record Problem(string Error);
@@ -80,6 +90,9 @@ public sealed class ReaderError(string message) : Exception(message);
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(Book[])), JsonSerializable(typeof(Detail)), JsonSerializable(typeof(Page))]
 [JsonSerializable(typeof(Progress)), JsonSerializable(typeof(Acknowledgement)), JsonSerializable(typeof(Problem))]
+[JsonSerializable(typeof(PublicConfig)), JsonSerializable(typeof(Credentials)), JsonSerializable(typeof(AuthResult))]
+[JsonSerializable(typeof(Me)), JsonSerializable(typeof(ChapterContent)), JsonSerializable(typeof(Chapter[]))]
+[JsonSerializable(typeof(Book)), JsonSerializable(typeof(ReviewSummary)), JsonSerializable(typeof(ReviewPage))]
 internal partial class Wire : JsonSerializerContext;
 
 public interface ILibrary
@@ -93,7 +106,7 @@ public interface ILibrary
 // kukume/legado-web OpenAPI v1. All requests stay on the configured server, even on 30x.
 public sealed class WebLibrary : ILibrary
 {
-    private static readonly HttpClient Shared = new(new HttpClientHandler {
+    internal static readonly HttpClient Shared = new(new HttpClientHandler {
         AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.All
     }) { Timeout = TimeSpan.FromSeconds(45), MaxResponseContentBufferSize = 32 * 1024 * 1024 };
     private readonly HttpClient http;

@@ -6,3 +6,4 @@ obj/
 *.suo
 artifacts/
 .DS_Store
+node_modules/

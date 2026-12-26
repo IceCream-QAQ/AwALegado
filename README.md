@@ -1,15 +1,48 @@
 # AwALegado
 
-用 Kotlin 和 [kAwA](https://github.com/IceCream-QAQ/kAwA) 写的文字阅读器。界面通过 [DotKt](https://github.com/tmyt/dotkt) 编译，连接 [kukume/legado-web](https://github.com/kukume/legado-web) 的 OpenAPI v1。当前交付为 macOS Apple Silicon 的 NativeAOT 应用。
+用 Kotlin 和 [kAwA](https://github.com/IceCream-QAQ/kAwA) 写的文字阅读器。界面通过 [DotKt](https://github.com/tmyt/dotkt) 编译，连接 [kukume/legado-web](https://github.com/kukume/legado-web) 的账号接口或 OpenAPI v1。当前交付为 macOS Apple Silicon 的 NativeAOT 应用。
 
-![试读书架](docs/shelf.png)
+![阅读段落评论](docs/comments.png)
 
-## 0.2.0 界面
+## 0.3.2 登录与评论
+
+修复了 HTTPS 登录页在首屏加载后变白的问题。加载状态变化时保留同一个网页视图，HTTP 连接的安全提示改在地址下方常驻。
+
+在 macOS 上打开 AwALegado.app。初次启动默认检测登录方式，已有的 API Key 可继续使用。应用使用本机临时签名，未做 Developer ID 签名或 Apple 公证，运行时无需安装 Java、Node.js 或 .NET。
+
+| 方式 | 操作 | 能力 |
+| --- | --- | --- |
+| 账号登录 | 输入服务地址，点「继续」。检测到 Cap 会打开原站登录页，其他情况下显示原生账号密码表单 | 书架、阅读进度、支持评论的书源 |
+| 网页登录 | 直接打开站点登录页。完成登录并看到书架后，点右上角「连接书架」 | 与账号登录相同 |
+| API Key | 在 Legado Web 的「我的 → API Key」创建密钥，切到「API Key」输入密钥 | 原有 OpenAPI 书架、阅读和进度功能 |
+| 试读 | 点「打开试读书架」，打开《湖心邮局》 | 六篇离线短作，第一本包含本地示例评论，退出试读后重置进度 |
+
+服务地址填写网页版根地址，例如 `http://localhost:8955`，反向代理需保留子路径。也接受原来的 `/openapi/v1` 后缀。公网请用 HTTPS，明文 HTTP 不会加密密码和凭据。应用不会自动跟随重定向发送登录信息。
+
+**启用 Cap 的站点**　请确认顶部显示的是你的 Legado Web 服务地址。在应用内的独立 WKWebView 中完成验证和登录，看到网页版书架后点右上角「连接书架」。这一步只会使用本次私有窗口、同一服务下的登录状态。应用通过 `/api/auth/me` 确认会话后加载原生书架。返回登录页时关闭私有窗口。不会读取 Safari 或其他浏览器的会话。
+
+如果部署只有 API、没有网页前端，可从网页工具栏点「改用内置登录」。内置组件遇到 `instr_timeout` 表示浏览器检查超时，此时还没到登录验票阶段。请使用「网页登录」。在反向代理中应填写最终的公开服务入口，跨站单点登录和依赖代理额外 Cookie 的部署可能无法接续会话。
+
+勾选「记住登录状态」会将服务器地址和 JWT 保存到系统钥匙串，下次用 `/api/auth/me` 检查会话。密码和验证码结果不写入钥匙串。API Key 模式可以单独选择保存密钥。所有方式共用一个已记住的连接。点「断开连接」删除本机凭据，服务器上的 API Key 仍然有效。
+
+![登录页](docs/connect.png)
+
+![网页登录入口](docs/web.png)
+
+### 阅读评论
+
+用账号打开有评论规则的文字书，点击标题旁的章评、段落旁的数字或章末的入口。右侧面板可切换章评、章末评论和作家说评论，支持「加载更多」及楼中楼回复。Esc 从回复退回评论，再按一次关闭面板。翻章时关闭原章评论并重新加载统计。
+
+只有书籍详情返回 `hasReview` 才请求评论，实际内容由书源提供。API Key 连接、普通本地 TXT 和不支持评论的书源不显示评论入口。支持查看文字、点赞数及回复，图片和语音用占位符表示。服务端当前只提供评论读取接口，不能发评、发回复或点赞。
+
+![章评和回复](docs/replies.png)
+
+## 界面
 
 窗口和菜单参考 [Apple 为 macOS 设计的指南](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos) 及[工具栏指南](https://developer.apple.com/design/human-interface-guidelines/toolbars)。控件参考 [shadcn/ui Nova](https://ui.shadcn.com/docs/changelog/2025-12-shadcn-create) 的紧凑间距和 [Neutral 主题](https://ui.shadcn.com/docs/theming)。窗口与菜单栏接入 macOS，页面控件由 kAwA 和 AwAUI 绘制。
 
 - 外观默认跟随系统。连接页左上区域、书架侧栏底部和菜单栏的「显示 → 外观」可切换浅色、深色或跟随系统。阅读工具栏的月亮或太阳会切换整个应用的外观。
-- 连接页在地址框按回车移到密钥框，再按回车连接。焦点框包住整行，在密钥显示或清除按钮上改用底色提示键盘位置。
+- 账号登录先确认地址，按回车进入相应表单。焦点框包住整行，在密钥显示或清除按钮上改用底色提示键盘位置。
 - 资料库可以按全部、正在阅读、未读筛选。调整窗口或收起侧栏后，网格随可用宽度调整为 4 到 8 列。
 - macOS 菜单栏提供「文件」「编辑」「显示」以及随页面切换的「书架」或「阅读」。可从菜单查询相应的键盘快捷键。
 
@@ -21,18 +54,11 @@
 | ⌘R | 刷新书架 |
 | ⌘= / ⌘− / ⌘0 | 放大、缩小、恢复默认字号 |
 | ← / → | 上一章 / 下一章 |
-| Esc | 清除或退出搜索，阅读时返回书架 |
+| Esc | 清除搜索、退出回复或评论、取消验证、返回书架 |
 
 ![深色书架](docs/dark-shelf.png)
 
-## 使用
-
-1. 打开 AwALegado.app。应用已做本机临时签名，未做 Developer ID 签名或 Apple 公证。运行时无需安装 Java 或 .NET。
-2. 在 Legado Web 的「我的 → API Key」里创建一个密钥。已添加的文字书会出现在书架中。管理书源、导入 TXT 等操作仍在网页端完成。
-3. 在应用填写服务地址，例如 `http://localhost:8955`。部署在子路径时保留该路径。也可以填写完整的 `/openapi/v1` 地址。公网连接建议使用 HTTPS。
-4. 输入以 `lgd_` 开头的密钥，按回车或点「连接书架」。默认不保存。勾选「保存到系统钥匙串」后，下次启动会尝试重连。点「断开连接」可删除本机保存的密钥，服务端密钥仍然有效。
-
-未部署服务时可以点「打开试读书架」。内置六篇原创短作，试读不联网，试读进度仅保留到退出试读书架。
+![试读书架](docs/shelf.png)
 
 ## 阅读
 
@@ -62,16 +88,25 @@ dotnet run --project Tests
 mkdir -p artifacts/check
 dotnet run --project Desktop -- --frames artifacts/check/dev
 artifacts/AwALegado.app/Contents/MacOS/AwALegado --window-check
+artifacts/AwALegado.app/Contents/MacOS/AwALegado --webview-check
 ```
 
-`--frames` 用 AwAUI Headless 生成实际界面截图，并测试搜索、翻章、进度恢复、排版和断开连接。参数为截图文件名前缀，可在后面附加宽和高。`--window-check` 短暂打开真实桌面窗口并自动关闭。这两种模式都不读取用户保存的密钥。
+`--frames` 用 AwAUI Headless 生成实际界面截图，并测试搜索、翻章、进度恢复、排版和断开连接。参数为截图文件名前缀，可在后面附加宽和高。`--window-check` 短暂打开真实桌面窗口并自动关闭。`--webview-check` 打开真实 WKWebView 并等候 Cap 就绪事件，不提交验证。以上检查均不读取个人密钥。
 
 ## 真实后端回归
 
-本版对照 [legado-web 596d5e8 的路由](https://github.com/kukume/legado-web/blob/596d5e877514bf453ca7dcd0ad2a9c865b62d786/server/src/main/kotlin/io/legado/web/routes/OpenApiRoutes.kt) 和 [OpenAPI 定义](https://github.com/kukume/legado-web/blob/596d5e877514bf453ca7dcd0ad2a9c865b62d786/server/src/main/resources/openapi/openapi.yaml) 实现。进度沿用 [Legado](https://github.com/LegadoTeam/legado) 的字段名称，章内位置遵循 Web 服务定义的 0 至 10000 比例。请求头使用 X-API-Key 和本次连接的 X-Client-Id。遇到重定向会提示填写最终地址。
+本版对照 [legado-web 596d5e8 的路由](https://github.com/kukume/legado-web/blob/596d5e877514bf453ca7dcd0ad2a9c865b62d786/server/src/main/kotlin/io/legado/web/routes/OpenApiRoutes.kt) 和 [OpenAPI 定义](https://github.com/kukume/legado-web/blob/596d5e877514bf453ca7dcd0ad2a9c865b62d786/server/src/main/resources/openapi/openapi.yaml) 实现。进度沿用 [Legado](https://github.com/LegadoTeam/legado) 的字段名称，章内位置遵循 Web 服务定义的 0 至 10000 比例。账号模式使用 Bearer JWT，开放接口使用 X-API-Key。两者分别发送本次连接的 X-Client-Id。遇到重定向会提示填写最终地址。
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
+| GET | /api/auth/config | 读取可选的人机验证配置 |
+| POST | /api/auth/login | 提交用户名、密码和可选的 captchaToken |
+| GET | /api/auth/me | 检查已保存的登录状态 |
+| GET | /api/shelf、/api/shelf/{id}、/api/shelf/{id}/chapters | 账号书架、书籍详情、目录 |
+| GET | /api/shelf/{id}/content/{index}、/api/jobs/{id} | 正文和耗时任务轮询 |
+| PUT | /api/shelf/{id}/progress | 同步账号阅读进度 |
+| GET | /api/shelf/{id}/review/{index}/summary | 统计和段落数据。正文从 1 计数，标题、章末、作家说分别是 -1、-2、-3 |
+| GET | /api/shelf/{id}/review/{index}/detail、/replies | 评论和回复。透传段落数据、页码和游标或评论 ID |
 | GET | /openapi/v1/shelf | 认证和读取书架 |
 | GET | /openapi/v1/books/{id} | 获取书籍、阅读进度和目录 |
 | GET | /openapi/v1/books/{id}/content?index=N&saveProgress=false | 读取正文，不让下载动作改变进度 |
@@ -81,20 +116,23 @@ artifacts/AwALegado.app/Contents/MacOS/AwALegado --window-check
 
 ```sh
 python3 Tests/verify-live.py /path/to/legado-web/server/build/libs/legado-web.jar \
-  artifacts/AwALegado.app/Contents/MacOS/AwALegado
+  artifacts/AwALegado.app/Contents/MacOS/AwALegado --check-challenge
 ```
 
-脚本需要空闲的 127.0.0.1:18955。它创建一次性 SQLite 数据库、账号和密钥，导入两本 TXT，测试错误密钥、正常登录、搜索、刷新、章节跳转、滚动和回读，再从服务器独立确认进度。结束时关闭服务并清理临时库。测试日志和截图位于 `artifacts/check`。
+脚本需要空闲的 127.0.0.1:18955。它创建一次性 SQLite 数据库、账号和密钥，导入两本 TXT 和一个只返回本地测试数据的 JS 书源，验证双登录、搜索、翻章、进度、评论和回复。可选参数 `--check-challenge` 会在测试库启用仅用于检查的 Cap 配置，验证应用先打开原站，再由内置验证返回且未提交密码。可再加 `--web-dist /path/to/legado-web/web/dist`，用构建好的原版网页在临时目录内运行自动表单测试。测试夹具只为本机回环地址和一次性账号设计，遇到验证码即停止，不用于生产服务。所有本机测试窗口都不需要手动输入账号。结束时关闭服务并清理临时库。测试日志和截图位于 `artifacts/check`。
 
 ## 项目结构与后续平台
 
 | 模块 | 职责 |
 | --- | --- |
 | Core | .NET 10 类库。HttpClient、System.Text.Json 源生成、请求取消、进度写入和内置试读数据 |
-| Reader | DotKt 与 kAwA。连接表单、书架、目录、阅读排版和交互。无桌面宿主依赖 |
+| Reader | DotKt 与 kAwA。账号和 API Key 表单、书架、目录、阅读及评论面板 |
+| Verification | AwAUI.WebView 原站会话确认和内置验证组件。Desktop 注册 macOS WKWebView 后端，其他平台需注册对应后端 |
 | Host | Kotlin 桌面窗口、渲染和交互自测。使用 kAwA.Hosting |
 | Desktop | NativeAOT 可识别的 C# 主入口、发布设置和 macOS 应用信息 |
 | Tests | 协议与进度测试，以及真实 Ktor 后端回归脚本 |
+
+验证页使用 [Cap 官方组件](https://capjs.js.org/guide/widget.html) 的交互式验证事件。Verification/vendor 包含与本次 legado-web 锁文件一致的 cap-widget 0.1.69 与 @cap.js/wasm 0.0.8 的原始发布文件，构建无需运行 npm。来源和完整性信息在 Verification/package-lock.json。
 
 已实测 Apple Silicon macOS 15.4。Windows 和 Linux 可从现有 Desktop 项目在对应系统试编译 `dotnet publish Desktop -c Release -r win-x64` 或 `dotnet publish Desktop -c Release -r linux-x64`，尚无验证过的安装包。iOS 和 Android 需要分别接入移动宿主、生命周期、触屏窄屏布局及签名工具链，能够复用 Core 和 Reader 中的协议及视图逻辑，当前没有移动端构建。
 

@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Core/AwALegado.Core.csproj" />
+    <ProjectReference Include="../Verification/AwALegado.Verification.csproj" />
     <PackageReference Include="evil-kt.kAwA" Version="[0.1.0-preview.1]" />
     <PackageReference Include="evil-kt.kAwA.Icons" Version="[0.1.0-preview.1]" />
   </ItemGroup>
