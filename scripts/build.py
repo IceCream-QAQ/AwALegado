@@ -17,11 +17,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(os.environ.get("OUT_DIR", ROOT / "artifacts")).resolve()
-TARGETS = ("win-x64", "linux-x64", "linux-arm64", "osx-arm64", "android-arm64", "ios-arm64")
+TARGETS = ("win-x64", "linux-x64", "linux-arm64", "linux-musl-x64", "linux-musl-arm64",
+           "osx-arm64", "android-arm64", "ios-arm64")
 # Official AppImage type-2 runtimes. Verify the bytes before building or running the image.
 RUNTIMES = {
-    "linux-x64": ("x86_64", 62, "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"),
-    "linux-arm64": ("aarch64", 183, "9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900"),
+    "x64": ("x86_64", 62, "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"),
+    "arm64": ("aarch64", 183, "9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900"),
 }
 
 
@@ -50,10 +51,23 @@ def verify_exe(path):
         require(stream.read(8) == bytes(8), "Managed PE found in NativeAOT output")
 
 
+def verify_musl(binary, arch):
+    # Inspect the real application, not the statically linked AppImage launcher.
+    headers = subprocess.check_output(["readelf", "-lW", binary], text=True)
+    loader = f"/lib/ld-musl-{arch}.so.1"
+    require(loader in headers, f"Expected musl interpreter {loader}")
+    versions = subprocess.check_output(["readelf", "-VW", binary], text=True)
+    require("GLIBC_" not in versions, "Unexpected glibc requirement in musl executable")
+    print(f"Verified {loader} and no GLIBC symbol versions", flush=True)
+
+
 def linux(rid, binary, work):
-    arch, machine, digest = RUNTIMES[rid]
+    platform_name, cpu = rid.rsplit("-", 1)
+    arch, machine, digest = RUNTIMES[cpu]
     with binary.open("rb") as stream:
         verify_elf(stream.read(64), machine)
+    if platform_name == "linux-musl":
+        verify_musl(binary, arch)
     runtime = work / "runtime"
     run("curl", "-fsSL", "--retry", "4", "-o", runtime,
         f"https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-{arch}")
@@ -73,7 +87,7 @@ def linux(rid, binary, work):
         "Icon=awalegado\nCategories=Office;Literature;\nTerminal=false\n", encoding="utf-8")
     payload = work / "root.squashfs"
     run("mksquashfs", app, payload, "-noappend", "-all-root", "-no-progress", "-comp", "gzip")
-    image = work / f"AwALegado-linux-{arch}.AppImage"
+    image = work / f"AwALegado-{platform_name}-{arch}.AppImage"
     with image.open("wb") as dest, payload.open("rb") as src:
         dest.write(raw)
         shutil.copyfileobj(src, dest)
@@ -250,7 +264,7 @@ def build(rid, work, restore_args):
         run(binary, "--frames", checks / "phone", "390", "844")
         run(binary, "--frames", checks / "tablet", "768", "1024")
         return macos(binary, work)
-    if rid in RUNTIMES:
+    if rid.startswith("linux-"):
         return linux(rid, binary, work)
     verify_exe(binary)
     exe = work / "AwALegado-windows-amd64.exe"
