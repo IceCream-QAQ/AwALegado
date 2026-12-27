@@ -4,7 +4,7 @@
 
 ## 结果和边界
 
-基线为 [af060f7](https://github.com/IceCream-QAQ/AwALegado/commit/af060f77646abb580d8df475100b5dbd90e7c562)。主要变更见 [754b628](https://github.com/IceCream-QAQ/AwALegado/commit/754b62868b466e51076558f9ec3edd510e55c46d)，iOS 构建适配见 [ba51f30](https://github.com/IceCream-QAQ/AwALegado/commit/ba51f3002a0317a28c876cc8e0875c88a8a3d711)。
+基线为 [af060f7](https://github.com/IceCream-QAQ/AwALegado/commit/af060f77646abb580d8df475100b5dbd90e7c562)。主要变更见 [754b628](https://github.com/IceCream-QAQ/AwALegado/commit/754b62868b466e51076558f9ec3edd510e55c46d)，iOS 构建适配见 [ba51f30](https://github.com/IceCream-QAQ/AwALegado/commit/ba51f3002a0317a28c876cc8e0875c88a8a3d711)，Android 生命周期回调迁移见 [eea7096](https://github.com/IceCream-QAQ/AwALegado/commit/eea70965c6a189a5d099d45e350d267f3bb1dc47)。
 
 | 版本 | Kotlin 文件 | Kotlin 行 | C# 文件 | C# 行 | Kotlin 行数占比 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -176,4 +176,6 @@ git ls-files -z '*.kt' | xargs -0 wc -l
 - 本机从 `754b628` 导出干净源码，按锁文件运行 macOS arm64 NativeAOT 构建。通过协议与存储测试、桌面及手机和平板宽度的阅读测试、DMG 校验与只读挂载核对。使用临时 Legado Web 分别在桌面和 390 × 844 窗口验证账号和 API Key、保存与恢复、评论和进度回读。
 - 迁移分页层后，29 张托管离屏图像均与基线一致。全部共享逻辑合并后，28 张逐字节一致。剩下的豆绿阅读页差异只在 4 像素宽的滚动条区域，正文和阅读位置一致。
 - 对第一阶段构建的正式 APK 核对 SHA-256 和调试签名，在独立 Android 14 arm64 模拟器中试读、查看段评、系统返回、使用音量键双向翻页。设置暖纸、仿真和音量键后强制停止，再次启动仍保留选项。用临时后端账号验证勾选记住登录后冷启动恢复书架，断开后冷启动回到登录页。
+- [最终代码 eea7096 的完整构建](https://github.com/IceCream-QAQ/AwALegado/actions/runs/52071731354) 六项均成功。已核对七个产物对应的源码提交，包括 Windows EXE、两个 Linux AppImage、macOS DMG 与 APP.TAR、Android APK 和 iOS / iPadOS IPA。后续纯文档提交由工作流的路径过滤规则跳过。
+- [最终 Android 任务](https://github.com/IceCream-QAQ/AwALegado/actions/runs/52071731354/job/161007893186) 产出的 APK 已核对 GitHub 摘要、调试证书、arm64 架构和原启动组件名。将生命周期移入 Kotlin 基类后，再次在独立模拟器中实测冷启动、试读、段评、返回书架、音量键双向翻页、阅读偏好持久化、临时账号登录和进程退出后恢复书架。APK 的 SHA-256 为 `5c34c6ba4795f90a135e6198cdf02a57f96fbc30be1c53f8afffc34d73795210`，仅对应这次运行。
 - IPA 是未签名设备包。构建通过只能说明打包及结构校验成功，未覆盖 Apple 真机 Keychain、音量观察和边缘手势。此次未对外部站点执行真实人机验证。Android 模拟器只覆盖一个系统版本，不能代表所有厂商输入法和生命周期行为。
