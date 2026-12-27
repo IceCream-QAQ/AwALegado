@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build one NativeAOT target on its native GitHub runner or a matching local host."""
 import argparse
+import filecmp
 import hashlib
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import plistlib
 import shutil
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -91,9 +93,71 @@ def unsigned(binary):
     require(not signed(), f"Signature remains on {binary}")
 
 
+def macos_dmg(bundle, work):
+    # Keep the Finder metadata tools in this build's scratch directory. No
+    # AppleScript, running Finder or Automation permission is needed on CI.
+    tools = work / "dmg-tools"
+    run(sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
+        "--require-hashes", "--only-binary=:all:", "--target", tools,
+        "-r", ROOT / "scripts/dmg-requirements.txt")
+    sys.path.insert(0, str(tools))
+    try:
+        from dmgbuild import build_dmg
+        from ds_store import DSStore
+        from mac_alias import Alias
+    finally:
+        sys.path.pop(0)
+
+    # tiffutil uses the @2x suffix to assign DPI, even if the input has DPI tags.
+    width, height = 660, 440
+    background = work / "background.tiff"
+    paper, retina = work / "paper.tiff", work / "paper@2x.tiff"
+    for scale, dest in ((1, paper), (2, retina)):
+        run("sips", "-s", "format", "tiff", "-z", str(height * scale), str(width * scale),
+            ROOT / "assets/DmgBackground.png", "--out", dest)
+    run("tiffutil", "-cathidpicheck", paper, retina, "-out", background)
+    info = subprocess.check_output(["tiffutil", "-info", background], stderr=subprocess.STDOUT, text=True)
+    require("Resolution: 72, 72" in info and "Resolution: 144, 144" in info,
+            "DMG artwork must include both standard and Retina resolutions")
+
+    dmg = work / "AwALegado-macos-arm64.dmg"
+    icon = ROOT / "assets/DmgVolume.icns"
+    locations = {bundle.name: (186, 196), "Applications": (474, 196)}
+    build_dmg(str(dmg), "AwALegado", lookForHiDPI=False, settings={
+        "format": "UDZO", "filesystem": "HFS+",
+        "files": [str(bundle)], "symlinks": {"Applications": "/Applications"},
+        "icon": str(icon), "background": str(background),
+        "window_rect": ((240, 160), (width, height)),
+        "icon_locations": locations, "icon_size": 112, "text_size": 14,
+        "hide_extensions": [bundle.name],
+    })
+    run("hdiutil", "verify", dmg)
+
+    # Remount the compressed image at a different path to check its Finder metadata.
+    mount = work / "mounted"
+    mount.mkdir()
+    run("hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, dmg)
+    try:
+        for src in bundle.rglob("*"):
+            if src.is_file():
+                require(filecmp.cmp(src, mount / bundle.name / src.relative_to(bundle), shallow=False),
+                        f"Unexpected app contents in DMG: {src.name}")
+        require(os.readlink(mount / "Applications") == "/Applications", "Invalid Applications link")
+        require(filecmp.cmp(icon, mount / ".VolumeIcon.icns", shallow=False), "Unexpected volume icon")
+        with DSStore.open(str(mount / ".DS_Store"), "r") as store:
+            require(all(store[name]["Iloc"] == pos for name, pos in locations.items()),
+                    "Unexpected DMG icon positions")
+            target = Alias.from_bytes(store["."]["icvp"]["backgroundImageAlias"]).target
+            image = mount / ".background.tiff"
+            require(target.cnid == image.stat().st_ino and filecmp.cmp(background, image, shallow=False),
+                    "Missing or incorrect Finder background")
+    finally:
+        run("hdiutil", "detach", mount)
+    return dmg
+
+
 def macos(binary, work):
-    volume = work / "volume"
-    bundle = volume / "AwALegado.app"
+    bundle = work / "AwALegado.app"
     contents = bundle / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     shutil.copytree(ROOT / "licenses", contents / "Resources/licenses")
@@ -106,12 +170,7 @@ def macos(binary, work):
     tar = work / "AwALegado-macos-arm64.app.tar"
     with tarfile.open(tar, "w") as archive:
         archive.add(bundle, arcname=bundle.name)
-    (volume / "Applications").symlink_to("/Applications")
-    dmg = work / "AwALegado-macos-arm64.dmg"
-    run("hdiutil", "create", "-volname", "AwALegado", "-srcfolder", volume,
-        "-format", "UDZO", "-fs", "HFS+", dmg)
-    run("hdiutil", "verify", dmg)
-    return [dmg, tar]
+    return [macos_dmg(bundle, work), tar]
 
 
 def ios(project, work):

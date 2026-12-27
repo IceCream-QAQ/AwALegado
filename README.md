@@ -162,7 +162,7 @@ Android 的系统返回键和返回手势、桌面 Esc、鼠标后退键、⌘[ 
 
 ## 在 macOS 构建
 
-需要 .NET SDK 10.0.405、Python 3、JDK 21 和 Xcode Command Line Tools。首次还原使用 NuGet.Config 中的 DotKt 自建源和 NuGet.org。脚本会优先使用 PATH 中的 dotnet，找不到时检查 ~/.dotnet。
+需要 .NET SDK 10.0.405、Python 3.9 或更高版本（含 pip）、JDK 21 和 Xcode Command Line Tools。首次还原使用 NuGet.Config 中的 DotKt 自建源和 NuGet.org。打包时会从 PyPI 获取固定版本的 DMG 工具，安装到本次构建的临时目录。脚本会优先使用 PATH 中的 dotnet，找不到时检查 ~/.dotnet。
 
 ```sh
 ./scripts/macos.sh --locked-mode
