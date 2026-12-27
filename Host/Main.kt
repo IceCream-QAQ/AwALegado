@@ -16,12 +16,23 @@ import System.Threading.CancellationToken
 import AwAUI.UI.Shortcuts
 import AwAUI.UI.InputElement
 import System.OperatingSystem
+import System.Runtime.InteropServices.RuntimeInformation
 import AwAUI.UI.AppTheme
 import System.Threading.Thread
 import awaui.kotlin.hosting.*
 
 class Launcher {
     fun run(args: Array<String>) {
+        // On musl the initial thread can report only the currently mapped stack.
+        // Give AwAUI a known stack for reconciliation, including headless runs.
+        if (RuntimeInformation.RuntimeIdentifier.startsWith("linux-musl-")) {
+            val ui = Thread({ -> launch(args) }, 8 * 1024 * 1024)
+            ui.Start()
+            ui.Join()
+        } else launch(args)
+    }
+
+    private fun launch(args: Array<String>) {
         WebViewRegistry.RegisterDefault(DesktopWebView.CreateBackend())
         AppTheme.Use(AppTheme.None)
         if (args.size >= 2 && (args[0] == "--frames" || args[0] == "--check-local" || args[0] == "--check-account")) {
