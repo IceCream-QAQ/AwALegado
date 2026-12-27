@@ -2,6 +2,7 @@ package awalegado
 
 import AwAUI.UI.Role
 import Legado.Book
+import Legado.Blocks
 import Legado.Page
 import Legado.Session
 import awaui.kotlin.*

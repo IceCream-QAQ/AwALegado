@@ -1,13 +1,9 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="DotKt.Sdk/0.9.37">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <IsAotCompatible>true</IsAotCompatible>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="../assets/Paper.png" LogicalName="Paper.png" />
-    <EmbeddedResource Include="../assets/Samples.txt" LogicalName="Samples.txt" />
+    <ProjectReference Include="../Wire/AwALegado.Wire.csproj" />
   </ItemGroup>
 </Project>

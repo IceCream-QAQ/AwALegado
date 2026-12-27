@@ -1,6 +1,8 @@
 package awalegado
 
 import AwAUI.Size
+import AwAUI.WebView.WebViewRegistry
+import AwAUI.WebView.Desktop.DesktopWebView
 import AwAUI.Css.Values.CssLineStyle
 import AwAUI.UI.FocusOrigin
 import AwAUI.Headless.HeadlessWindow
@@ -20,6 +22,7 @@ import awaui.kotlin.hosting.*
 
 class Launcher {
     fun run(args: Array<String>) {
+        WebViewRegistry.RegisterDefault(DesktopWebView.CreateBackend())
         AppTheme.Use(AppTheme.None)
         if (args.size >= 2 && (args[0] == "--frames" || args[0] == "--check-local" || args[0] == "--check-account")) {
             preview(args)

@@ -144,12 +144,12 @@ internal class Discussion(private val session: Session, private val book: Book, 
             }.fixed()
             SelectableText(item.Body).classes("commentBody").fillWidth().fixed().id("comment-body-$index")
             if (canOpen && item.TotalReplies > 0) {
-                val preview = item.Replies.firstOrNull()
+                val preview = item.Replies?.firstOrNull()
                 if (preview != null) {
                     Text(preview.Author + "  " + preview.Body).classes("hint").single()
                         .css("border-left:2px solid var(--input);padding-left:8px")
                 }
-                if (item.Replies.isNotEmpty() || !item.Id.isNullOrEmpty()) HStack {
+                if (!item.Replies.isNullOrEmpty() || !item.Id.isNullOrEmpty()) HStack {
                     Button(action = { thread(item) }) {
                         HStack(4) {
                             Text("查看 ${item.TotalReplies} 条回复")

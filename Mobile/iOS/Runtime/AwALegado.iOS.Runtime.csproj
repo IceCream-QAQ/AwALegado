@@ -1,0 +1,11 @@
+<Project Sdk="DotKt.Sdk/0.9.37">
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../Reader/AwALegado.Reader.csproj" />
+    <PackageReference Include="AwAUI.iOS.App" Version="[0.3.8]" />
+    <PackageReference Include="AwAUI.WebView.iOS" Version="[0.3.8]" />
+  </ItemGroup>
+</Project>

@@ -189,7 +189,7 @@ private fun UiScope.featured(book: Book, sample: Boolean, m: ShelfModel, open: (
         HStack(10) {
             VStack(4) {
                 Text(book.Name).classes("serif").fontSize(18).bold().single()
-                Text(book.DurChapterTitle.orEmpty().ifBlank { book.Author }).single().classes("hint")
+                Text(book.DurChapterTitle.orEmpty().ifBlank { book.Author.orEmpty() }).single().classes("hint")
             }.expanded().css("min-width:0")
             Button(if (book.Started) "继续阅读" else "开始阅读") { open(book) }
                 .classes("primary").id("continue").accessibilityLabel("阅读《${book.Name}》")
@@ -205,7 +205,7 @@ private fun UiScope.featured(book: Book, sample: Boolean, m: ShelfModel, open: (
             }.classes("hint")
             Text(book.Name).classes("serif").fontSize(if (compact) 22 else 24).bold().single().css("margin-top:6px")
             val subtitle = book.DurChapterTitle.orEmpty().ifBlank { "共 ${book.TotalChapterNum} 章" }
-            Text(if (compact && book.Started) subtitle else listOf(book.Author, subtitle).filter { it.isNotBlank() }.joinToString("  ·  "))
+            Text(if (compact && book.Started) subtitle else listOf(book.Author.orEmpty(), subtitle).filter { it.isNotBlank() }.joinToString("  ·  "))
                 .classes("secondary").single().css("margin-top:4px")
             HStack(13) {
                 Button(action = { open(book) }) {
@@ -223,8 +223,8 @@ private fun UiScope.tile(book: Book, width: Int, compact: Boolean, open: (Book) 
             jacket(book.Id, book.Name, width)
             Text(book.Name).fontSize(14).css("font-weight:600;width:100%;margin-top:11px").single()
             val meta = if (!book.IsText) "非文字书" else if (book.Started) "已读 ${book.Percent}%" else "共 ${book.TotalChapterNum} 章"
-            Text(if (compact) (if (book.Started) meta else book.Author.ifBlank { meta })
-                else listOf(book.Author, meta).filter { it.isNotBlank() }.joinToString(" · "))
+            Text(if (compact) (if (book.Started) meta else book.Author.orEmpty().ifBlank { meta })
+                else listOf(book.Author.orEmpty(), meta).filter { it.isNotBlank() }.joinToString(" · "))
                 .single().classes("hint").css("width:100%;margin-top:3px")
         }.width(width)
     }.id("book-${book.Id}").key(book.Id).accessibilityLabel(book.Name).fillWidth().classes("tile")
@@ -238,7 +238,7 @@ private fun UiScope.row(book: Book, compact: Boolean, open: (Book) -> Unit) {
             jacket(book.Id, book.Name, if (compact) 42 else 26, true)
             VStack(3) {
                 Text(book.Name).fontSize(if (compact) 16 else 14).bold().single()
-                val author = book.Author.ifBlank { book.OriginName }
+                val author = book.Author.orEmpty().ifBlank { book.OriginName.orEmpty() }
                 if (compact) Text(listOf(author, chapter).filter { it.isNotBlank() }.joinToString(" · ")).classes("hint").single()
                 else if (author.isNotBlank()) Text(author).classes("hint").single()
             }.expanded().css("min-width:0")
@@ -258,7 +258,7 @@ internal fun UiScope.library(
     val recent = Book.Order(books, false)
     val list = (if (m.byName) Book.Order(books, true) else recent).filter {
         val group = when (m.category) { 1 -> it.Started && it.IsText; 2 -> !it.Started; else -> true }
-        group && (query.isEmpty() || it.Name.contains(query, ignoreCase = true) || it.Author.contains(query, ignoreCase = true))
+        group && (query.isEmpty() || it.Name.contains(query, ignoreCase = true) || it.Author.orEmpty().contains(query, ignoreCase = true))
     }
     val count = list.size
     val compact = m.compact

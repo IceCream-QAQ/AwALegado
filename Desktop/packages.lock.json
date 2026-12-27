@@ -2,23 +2,6 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "AwAUI.WebView.Desktop": {
-        "type": "Direct",
-        "requested": "[0.3.8, 0.3.8]",
-        "resolved": "0.3.8",
-        "contentHash": "UU+Sz5iSOWf88ZDzhORZZIl81ILvrFyeL3ajxepjuY7Nzv2OgEv5zaXAsbqrIpkpvL+C2hlr5q6ZB/iTdymnQw==",
-        "dependencies": {
-          "AwAUI.Desktop": "0.3.8",
-          "AwAUI.Foundation": "0.3.8",
-          "AwAUI.Linux.Gtk": "0.3.8",
-          "AwAUI.Platform": "0.3.8",
-          "AwAUI.UI": "0.3.8",
-          "AwAUI.WebView": "0.3.8",
-          "AwAUI.WebView.Linux": "0.3.8",
-          "AwAUI.WebView.MacOS": "0.3.8",
-          "AwAUI.WebView.Win32": "0.3.8"
-        }
-      },
       "Microsoft.DotNet.ILCompiler": {
         "type": "Direct",
         "requested": "[10.0.16, )",
@@ -298,6 +281,22 @@
           "AwAUI.UI": "0.3.8"
         }
       },
+      "AwAUI.WebView.Desktop": {
+        "type": "Transitive",
+        "resolved": "0.3.8",
+        "contentHash": "UU+Sz5iSOWf88ZDzhORZZIl81ILvrFyeL3ajxepjuY7Nzv2OgEv5zaXAsbqrIpkpvL+C2hlr5q6ZB/iTdymnQw==",
+        "dependencies": {
+          "AwAUI.Desktop": "0.3.8",
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Linux.Gtk": "0.3.8",
+          "AwAUI.Platform": "0.3.8",
+          "AwAUI.UI": "0.3.8",
+          "AwAUI.WebView": "0.3.8",
+          "AwAUI.WebView.Linux": "0.3.8",
+          "AwAUI.WebView.MacOS": "0.3.8",
+          "AwAUI.WebView.Win32": "0.3.8"
+        }
+      },
       "AwAUI.WebView.Linux": {
         "type": "Transitive",
         "resolved": "0.3.8",
@@ -391,20 +390,32 @@
         }
       },
       "awalegado.core": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "AwALegado.Wire": "[0.5.2, )",
+          "DotKt.Stdlib": "[0.9.37, )"
+        }
       },
       "awalegado.host": {
         "type": "Project",
         "dependencies": {
           "AwALegado.Reader": "[0.5.2, )",
+          "AwAUI.WebView.Desktop": "[0.3.8, 0.3.8]",
           "DotKt.Stdlib": "[0.9.37, )",
           "evil-kt.kAwA.Hosting": "[0.1.0-preview.1, 0.1.0-preview.1]"
+        }
+      },
+      "awalegado.models": {
+        "type": "Project",
+        "dependencies": {
+          "DotKt.Stdlib": "[0.9.37, )"
         }
       },
       "awalegado.paging": {
         "type": "Project",
         "dependencies": {
-          "AwAUI.UI": "[0.3.8, 0.3.8]"
+          "AwAUI.UI": "[0.3.8, 0.3.8]",
+          "DotKt.Stdlib": "[0.9.37, )"
         }
       },
       "awalegado.reader": {
@@ -422,7 +433,14 @@
         "type": "Project",
         "dependencies": {
           "AwALegado.Core": "[0.5.2, )",
-          "AwAUI.WebView": "[0.3.8, 0.3.8]"
+          "AwAUI.WebView": "[0.3.8, 0.3.8]",
+          "DotKt.Stdlib": "[0.9.37, )"
+        }
+      },
+      "awalegado.wire": {
+        "type": "Project",
+        "dependencies": {
+          "AwALegado.Models": "[0.5.2, )"
         }
       }
     },

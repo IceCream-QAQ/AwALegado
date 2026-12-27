@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net11.0-android</TargetFramework>
     <OutputType>Exe</OutputType>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Runtime/**</DefaultItemExcludes>
     <AssemblyName>AwALegado</AssemblyName>
     <ApplicationId>io.github.icecream_qaq.awalegado</ApplicationId>
     <ApplicationTitle>AwALegado</ApplicationTitle>
@@ -13,9 +14,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../Reader/AwALegado.Reader.csproj" />
-    <PackageReference Include="AwAUI.Android.App" Version="[0.3.8]" />
-    <PackageReference Include="AwAUI.WebView.Android" Version="[0.3.8]" />
+    <ProjectReference Include="Runtime/AwALegado.Android.Runtime.csproj" />
     <AndroidResource Include="../../assets/awalegado.png" Link="Resources/drawable-xxxhdpi/awalegado.png" />
     <AndroidAsset Include="../../licenses/*.txt" Link="Assets/licenses/%(Filename)%(Extension)" />
   </ItemGroup>

@@ -157,19 +157,37 @@
         }
       },
       "awalegado.core": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "AwALegado.Wire": "[0.5.2, )",
+          "DotKt.Stdlib": "[0.9.37, )"
+        }
+      },
+      "awalegado.models": {
+        "type": "Project",
+        "dependencies": {
+          "DotKt.Stdlib": "[0.9.37, )"
+        }
       },
       "awalegado.paging": {
         "type": "Project",
         "dependencies": {
-          "AwAUI.UI": "[0.3.8, 0.3.8]"
+          "AwAUI.UI": "[0.3.8, 0.3.8]",
+          "DotKt.Stdlib": "[0.9.37, )"
         }
       },
       "awalegado.verification": {
         "type": "Project",
         "dependencies": {
           "AwALegado.Core": "[0.5.2, )",
-          "AwAUI.WebView": "[0.3.8, 0.3.8]"
+          "AwAUI.WebView": "[0.3.8, 0.3.8]",
+          "DotKt.Stdlib": "[0.9.37, )"
+        }
+      },
+      "awalegado.wire": {
+        "type": "Project",
+        "dependencies": {
+          "AwALegado.Models": "[0.5.2, )"
         }
       }
     },

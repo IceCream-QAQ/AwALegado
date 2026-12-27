@@ -11,7 +11,5 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Host/AwALegado.Host.csproj" />
-    <PackageReference Include="AwAUI.WebView.Desktop" Version="[0.3.8]" />
-    <EmbeddedResource Include="../licenses/*.txt" LogicalName="licenses/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

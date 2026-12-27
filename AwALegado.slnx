@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="Models/AwALegado.Models.csproj" />
+  <Project Path="Wire/AwALegado.Wire.csproj" />
   <Project Path="Core/AwALegado.Core.csproj" />
   <Project Path="Verification/AwALegado.Verification.csproj" />
   <Project Path="Paging/AwALegado.Paging.csproj" />

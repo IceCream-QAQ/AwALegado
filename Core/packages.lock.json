@@ -2,11 +2,29 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "Microsoft.NET.ILLink.Tasks": {
+      "DotKt.Stdlib": {
         "type": "Direct",
-        "requested": "[10.0.16, )",
-        "resolved": "10.0.16",
-        "contentHash": "Q9Ipt6b/cL2Kf6bxu432xjUUccvzBcsUq/4Ki8a+ZcDvs2Vz4U4jmVzt/iOKfFooEXmiLS4NQPgp/GmOny8y/Q=="
+        "requested": "[0.9.37, )",
+        "resolved": "0.9.37",
+        "contentHash": "XcwrzPQipHpErYMrWa9K7+DvHzjEGLYFp0vk3WnWYMCndacofg9gbyi/96tufVbDMhJr28856LNcDiekT83BNA=="
+      },
+      "DotKt.Toolchain": {
+        "type": "Direct",
+        "requested": "[0.9.37, )",
+        "resolved": "0.9.37",
+        "contentHash": "oguMrTCGXGA+NQ13/rWABPUi1K/RfLekxNwmZfmmc1DO5PBT3crWZgppDwLmNFwr7qMvb1hN4ZWNwS1l5XdMrw=="
+      },
+      "awalegado.models": {
+        "type": "Project",
+        "dependencies": {
+          "DotKt.Stdlib": "[0.9.37, )"
+        }
+      },
+      "awalegado.wire": {
+        "type": "Project",
+        "dependencies": {
+          "AwALegado.Models": "[0.5.2, )"
+        }
       }
     },
     "net10.0/osx-arm64": {}
