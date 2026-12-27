@@ -214,17 +214,21 @@ python3 Tests/verify-live.py /path/to/legado-web/server/build/libs/legado-web.ja
 
 ## 项目结构
 
+各模块的职责、保留 C# 的原因、DotKt 和 Kotlin 的限制及复现方法见 [Kotlin 迁移与 C# 保留决策](docs/kotlin-migration.md)。
+
 | 模块 | 职责 |
 | --- | --- |
-| Core | .NET 10 类库。HttpClient、System.Text.Json 源生成、请求取消、进度写入和内置试读数据 |
+| Models | Kotlin 协议模型、进度换算和章节导航规则 |
+| Wire | System.Text.Json 与正则源生成，嵌入资源 |
+| Core | Kotlin 协程、HttpClient、登录、评论、请求取消、进度写入和内置试读数据 |
 | Reader | DotKt 与 kAwA。账号和 API Key 表单、书架、目录、阅读及评论面板 |
 | Paging | 根据正文实际行高分页，处理页面手势、翻页绘制、阅读偏好和移动端音量事件 |
 | Verification | AwAUI.WebView 原站会话确认和内置验证组件。由各平台入口注册原生 WebView 后端 |
 | Host | Kotlin 桌面窗口、渲染和交互自测。使用 kAwA.Hosting |
 | Desktop | NativeAOT 可识别的 C# 主入口、发布设置和 macOS 应用信息 |
-| Mobile/Android、Mobile/iOS | Android Activity 与 iOS / iPadOS 场景宿主，直接加载 Reader |
+| Mobile/Android、Mobile/iOS | 应用入口及各自的 Kotlin Runtime，负责平台生命周期、凭据、手势和按键 |
 | Tests | 协议与进度测试，以及真实 Ktor 后端回归脚本 |
 
 验证页使用 [Cap 官方组件](https://capjs.js.org/guide/widget.html) 的交互式验证事件。Verification/vendor 包含与本次 legado-web 锁文件一致的 cap-widget 0.1.69 与 @cap.js/wasm 0.0.8 的原始发布文件，构建无需运行 npm。来源和完整性信息在 Verification/package-lock.json。
 
-DotKt.Sdk 0.9.37、kAwA 0.1.0-preview.1 和 AwAUI 0.3.8 一起验证。DotKt 标准库在原生发布时仍有 IL2104、IL3053 分析警告。已将通用比较器的排序移至强类型 .NET 方法。更新工具链时请重新运行原生交互及真实后端测试。依赖许可证在 licenses 目录。
+DotKt.Sdk 0.9.37、kAwA 0.1.0-preview.1 和 AwAUI 0.3.8 一起验证。DotKt 标准库在原生发布时仍有 IL2104、IL3053 分析警告。书架排序由 Kotlin 直接调用指定了泛型参数的 LINQ 方法。更新工具链时请重新运行原生交互及真实后端测试。依赖许可证在 licenses 目录。

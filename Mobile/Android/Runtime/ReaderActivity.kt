@@ -16,7 +16,7 @@ import System.IO.Path
 import awalegado.Home
 import awalegado.styles
 
-class AndroidHost : IVolumeButtons {
+abstract class ReaderActivity : AwAUIActivity(), IVolumeButtons {
     private var turn: Func2<Boolean, Boolean>? = null
     private var up = false
     private var down = false
@@ -24,7 +24,7 @@ class AndroidHost : IVolumeButtons {
     private var stopBack: (() -> Unit)? = null
     private var renderingSurface: Surface? = null
 
-    fun configure(builder: AndroidAppBuilder) {
+    override fun Configure(builder: AndroidAppBuilder) {
         AppTheme.Use(AppTheme.None)
         WebViewRegistry.RegisterDefault(AndroidWebViewBackend())
         builder.UseStyleSheet(styles)
@@ -44,19 +44,19 @@ class AndroidHost : IVolumeButtons {
         }
     }
 
-    fun create(activity: AwAUIActivity, context: AppHostContext): Node {
+    override fun CreateMainView(context: AppHostContext): Node {
         // Keep the peer alive while AwAUI borrows the surface's JNI handle.
         renderingSurface = (context.Platform as? AndroidPlatform)?.CurrentWindow?.View?.Holder?.Surface
-        val app = Home(false, AndroidLoginStore(activity.ApplicationContext ?: activity))
+        val app = Home(false, AndroidLoginStore(ApplicationContext ?: this))
         home = app
         val settings = app.readingOptions()
         settings.Buttons = this
-        activity.FilesDir?.AbsolutePath?.let { settings.Store = JsonFilePreferencesStore(Path.Combine(it, "reader.json")) }
+        FilesDir?.AbsolutePath?.let { settings.Store = JsonFilePreferencesStore(Path.Combine(it, "reader.json")) }
         val back = context.Platform.GetService<IBackButtonService>()
         if (back != null) {
             val link = back.BackRequested.subscribe {
-                if (!activity.IsFinishing && home?.navigateBack() == false && !activity.MoveTaskToBack(true))
-                    activity.Finish()
+                if (!IsFinishing && home?.navigateBack() == false && !MoveTaskToBack(true))
+                    Finish()
             }
             stopBack = { link.close() }
         }
@@ -65,11 +65,14 @@ class AndroidHost : IVolumeButtons {
 
     override fun Listen(page: Func2<Boolean, Boolean>?) { turn = page }
 
-    fun dispatch(e: KeyEvent?, focused: Boolean): Boolean {
+    override fun DispatchKeyEvent(e: KeyEvent?): Boolean =
+        consumeVolume(e) || super.DispatchKeyEvent(e)
+
+    private fun consumeVolume(e: KeyEvent?): Boolean {
         if (e == null || (e.KeyCode != Keycode.VolumeUp && e.KeyCode != Keycode.VolumeDown)) return false
         val next = e.KeyCode == Keycode.VolumeDown
         if (e.Action == KeyEventActions.Down && e.RepeatCount == 0) {
-            val consumed = focused && turn?.invoke(next) == true
+            val consumed = HasWindowFocus && turn?.invoke(next) == true
             if (next) down = consumed else up = consumed
         }
         // Consume the release even if the reader closed during the press.
@@ -80,15 +83,15 @@ class AndroidHost : IVolumeButtons {
         return handled
     }
 
-    fun detach() {
+    override fun OnDestroy() {
         turn = null
         stopBack?.invoke()
         stopBack = null
         home = null
-    }
-
-    fun releaseSurface() {
-        System.GC.KeepAlive(renderingSurface)
-        renderingSurface = null
+        try { super.OnDestroy() }
+        finally {
+            System.GC.KeepAlive(renderingSurface)
+            renderingSurface = null
+        }
     }
 }
