@@ -7,29 +7,53 @@
 | 目标 | 运行器 | 输出 |
 | --- | --- | --- |
 | win-x64 | windows-2025 | AwALegado-windows-amd64.exe |
-| linux-x64 | ubuntu-24.04 | AwALegado-linux-x86_64.AppImage |
-| linux-arm64 | ubuntu-24.04-arm | AwALegado-linux-aarch64.AppImage |
-| linux-musl-x64 | ubuntu-24.04 上的 Alpine 3.24 容器 | AwALegado-linux-musl-x86_64.AppImage |
-| linux-musl-arm64 | ubuntu-24.04-arm 上的 Alpine 3.24 容器 | AwALegado-linux-musl-aarch64.AppImage |
+| Linux amd64 | ubuntu-24.04 | 4 个 AppImage、3 个 RPM、1 个 DEB |
+| Linux aarch64 | ubuntu-24.04-arm | 4 个 AppImage、3 个 RPM、1 个 DEB |
 | osx-arm64 | macos-15 | AwALegado-macos-arm64.dmg、AwALegado-macos-arm64.app.tar |
 | android-arm64 | ubuntu-24.04 | AwALegado-android-arm64-debug.apk |
 | ios-arm64 | macos-15 | AwALegado-ios-arm64-unsigned.ipa |
 
-构建日志末尾包含各个文件的 SHA-256。可用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 核对下载。
+共 12 个构建任务，全部成功后提供 21 个文件，其中 Linux 占 16 个。构建日志包含各个文件的 SHA-256。可用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 核对下载。
 
 ## 平台说明
 
 - Windows 只分发未签名的 amd64 EXE。网页登录依赖系统 WebView2 Runtime。
-- Linux 按 CPU 和系统 C 库选择 AppImage。下载后运行 `chmod +x AwALegado-linux-*.AppImage`。没有 FUSE 时，可用 `./AwALegado-linux-musl-x86_64.AppImage --appimage-extract-and-run`，按需替换文件名。
+- Linux 按 CPU 和系统 C 库选择安装包。可直接运行 AppImage，也可以通过系统包管理器安装 RPM 或 DEB。
 - macOS 两种包中的应用相同。打开 DMG 后，将左侧 AwALegado 拖入右侧「应用程序」文件夹。TAR 可用 `tar -xf AwALegado-macos-arm64.app.tar` 展开。分发副本移除了链接器临时签名，也没有公证。[Apple Silicon 要求代码签名](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app)。如已核实来源并决定本地测试，可在可写目录运行 `codesign --force --sign - --timestamp=none AwALegado.app`，再执行 `codesign --verify --strict AwALegado.app`。本地签名不提供开发者身份或公证。
 - Android 使用 Release 模式的 [NativeAOT](https://learn.microsoft.com/dotnet/android/messages/xa1040) 和运行器生成的调试证书，APK 仅包含 arm64-v8a。不同任务的证书可能不同，系统可能拒绝覆盖安装。更换安装前请确认进度已同步。为兼容自建服务，应用允许 HTTP，公网请使用 HTTPS。系统 WebView 可能保留站点数据。
 - iOS 和 iPadOS 共用一个面向真机的未签名 IPA，包含 `Payload/AwALegado.app`。安装前需要用自己的 Apple 签名身份和相应描述文件重新签名。包内没有证书私钥或描述文件。
 
 ## Linux 运行环境
 
-用 `uname -m` 确认 CPU，运行 `ldd --version` 查看 libc。两种包各自使用目标系统的动态加载器。AppImage 的静态启动器只负责挂载或解包，正文渲染、桌面窗口和网页登录仍会使用运行环境提供的库。
+文件名统一为 `AwALegado-linux-<架构>-<libc>.<格式>`。运行 `uname -m`，输出 `x86_64` 时选 `amd64`，输出 `aarch64` 时选 `aarch64`。RPM 内部架构按惯例使用 `x86_64` 和 `aarch64`，DEB 使用 `amd64` 和 `arm64`。
 
-- glibc 版沿用 Ubuntu 24.04 构建。已检查两种架构中 `usr/bin/AwALegado` 的导入符号，`libm.so.6` 中的 `fmod` 和 `fmodf` 需要 `GLIBC_2.38`。Ubuntu 22.04 和 Debian 12 的默认 glibc 低于这个版本。
+| 文件标签 | 构建环境 | AppImage | RPM | DEB |
+| --- | --- | --- | --- | --- |
+| `glibc228` | Rocky Linux 8，glibc 2.28 | 两种架构 | EL8 | 两种架构 |
+| `glibc234` | Rocky Linux 9，glibc 2.34 | 两种架构 | EL9 | — |
+| `glibc239` | Rocky Linux 10，glibc 2.39 | 两种架构 | EL10 | — |
+| `musl` | Alpine 3.24 | 两种架构 | — | — |
+
+Debian 和 Ubuntu 用户可选择对应架构的 DEB。RHEL 系用户按系统主版本选择 RPM。其他 glibc 桌面可用 `getconf GNU_LIBC_VERSION` 查询版本，选择基线不高于本机的 AppImage。例如 glibc 2.36 可选 `glibc234`。标签标注构建基线，实际二进制所需的最高 GLIBC 符号版本可能更低。
+
+在[首次分层构建](https://github.com/IceCream-QAQ/AwALegado/actions/runs/52086649970)中，两种架构检查出的最高 GLIBC 符号版本一致。EL8 为 2.27，EL9 为 2.34，EL10 为 2.38。该结果用于核对链接环境，实际运行还取决于 CPU、图形库、ICU 和 OpenSSL。支持范围按表中构建基线选择。
+
+以下命令按系统和架构任选一组。安装后可从应用菜单或命令 `AwALegado` 启动。RPM 和 DEB 包名均为 `awalegado`，可分别用 `sudo dnf remove awalegado` 或 `sudo apt remove awalegado` 卸载。包管理器使用 `Directory.Build.props` 中的应用版本和构建号识别升级，RPM 还会加上 `.el8`、`.el9` 或 `.el10` 后缀。卸载不删除用户目录里的数据。
+
+```sh
+# Debian / Ubuntu，amd64
+sudo apt install ./AwALegado-linux-amd64-glibc228.deb
+
+# EL9，aarch64
+sudo dnf install ./AwALegado-linux-aarch64-glibc234.rpm
+
+# AppImage，示例为 Alpine amd64。没有 FUSE 时可追加 --appimage-extract-and-run
+chmod +x AwALegado-linux-amd64-musl.AppImage
+./AwALegado-linux-amd64-musl.AppImage
+```
+
+AppImage 的静态启动器只负责挂载或解包，桌面窗口和网页登录仍会使用系统库。
+
 - musl 版在 Alpine 3.24 中构建，分别使用 `/lib/ld-musl-x86_64.so.1` 或 `/lib/ld-musl-aarch64.so.1`。适用于使用 musl 的桌面系统。仅有旧版 glibc 的系统缺少对应的加载器和 musl 版动态库，切换包名或使用自解压模式均不能补齐这些依赖。
 - 需要可用的 X11 或 Wayland 桌面、图形驱动、ICU 和中文字体。Alpine 上可安装 `icu-libs icu-data-full fontconfig font-noto-cjk`。网页登录还需要 WebKitGTK 或 WPE WebKit，Alpine 的 WebKitGTK 4.1 包名为 `webkit2gtk-4.1`。
 
@@ -41,8 +65,9 @@
 
 ```sh
 python3 scripts/build.py win-x64
-python3 scripts/build.py linux-x64
-python3 scripts/build.py linux-arm64
+bash scripts/linux-glibc.sh amd64 glibc228
+bash scripts/linux-glibc.sh aarch64 glibc234
+bash scripts/linux-glibc.sh amd64 glibc239
 bash scripts/linux-musl.sh linux-musl-x64
 bash scripts/linux-musl.sh linux-musl-arm64
 python3 scripts/build.py osx-arm64 --locked-mode
@@ -51,7 +76,8 @@ python3 scripts/build.py ios-arm64
 ```
 
 - Windows 需要 Visual Studio C++ 桌面工具链和 Windows SDK，命令中的 python3 可换为 python。
-- Linux glibc 版需要 clang、zlib1g-dev、squashfs-tools、curl 和 fonts-noto-cjk。四个 Linux 包共用按架构锁定 SHA-256 的 [AppImage type-2 运行时](https://github.com/AppImage/type2-runtime/releases/tag/continuous)。
+- Linux 的两种封装脚本都从 `git archive HEAD` 读取当前提交，结果写到 `artifacts/packages/linux-<架构>-<libc>`。八个组合按架构共用锁定 SHA-256 的 [AppImage type-2 运行时](https://github.com/AppImage/type2-runtime/releases/tag/continuous)。
+- glibc 版使用对应架构的 Ubuntu 运行器，需要 Git、Docker、.NET 10.0.405、设置了 `JAVA_HOME` 的 JDK 21、Python 3、dpkg-deb、中文字体和 Xvfb。脚本将宿主的 SDK 和 JDK 只读挂载到 Rocky Linux 容器。每档独立编译和链接一次，检查 ELF 架构及 GLIBC 符号上限，再复用 AppImage 内的 `usr` 目录制作系统安装包。RPM 在对应的 Rocky Linux 容器中安装运行，DEB 在 Debian 12 中安装运行。两个检查都包含卸载。使用原生环境直接执行 `python3 scripts/build.py linux-x64` 或 `linux-arm64` 时只生成按本机 glibc 标记的 AppImage。
 - musl 封装命令需要 Git 和 Docker。它把当前提交的源码送入固定摘要的 .NET 10.0.405 Alpine NativeAOT 镜像，隔离本机编译缓存。可在装有对应依赖的原生 Alpine 环境中运行 `python3 scripts/build.py linux-musl-x64` 或 `python3 scripts/build.py linux-musl-arm64` 构建工作区版本。CI 为两种架构分别使用原生运行器，打包前通过 readelf 检查解释器并拒绝 GLIBC 符号版本。打包后在容器中对 AppImage 做离屏测试和 Xvfb 窗口启动测试。
 - macOS 桌面需要 Xcode Command Line Tools 和带 pip 的 Python 3.9 或更高版本。也可用 `./scripts/macos.sh --locked-mode`。仓库签入的锁文件以 osx-arm64 为准，其他目标将锁文件放在 obj 下。
 - Android 另需 .NET SDK 11.0.101、Android SDK 及 NDK。配置 ANDROID_HOME 和 ANDROID_NDK_HOME，在 Mobile/Android 下运行 `dotnet workload install android --version 11.0.101 --source https://api.nuget.org/v3/index.json`。执行打包脚本时它会自动选用该目录的 global.json。JDK 和 .NET 10 仍用于 DotKt 编译。
