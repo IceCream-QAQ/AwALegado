@@ -9,7 +9,8 @@
 | 平台 | 文件 | 使用说明 |
 | --- | --- | --- |
 | Windows amd64 | `AwALegado-windows-amd64.exe` | 单个 EXE，网页登录使用系统 WebView2 |
-| Linux amd64、aarch64 | `AwALegado-linux-x86_64.AppImage`、`AwALegado-linux-aarch64.AppImage` | 下载后用 `chmod +x` 赋予执行权限。没有 FUSE 时可附加 `--appimage-extract-and-run` |
+| Linux glibc | `AwALegado-linux-x86_64.AppImage`、`AwALegado-linux-aarch64.AppImage` | Ubuntu 等 glibc 系统，当前构建要求 glibc 2.38 或更高 |
+| Linux musl | `AwALegado-linux-musl-x86_64.AppImage`、`AwALegado-linux-musl-aarch64.AppImage` | Alpine 等 musl 系统，动态加载系统图形库，详见 [Linux 运行环境](docs/build.md#linux-运行环境) |
 | macOS arm64 | `AwALegado-macos-arm64.dmg`、`AwALegado-macos-arm64.app.tar` | 两种格式包含相同的未签名应用，运行前需要本地签名 |
 | Android arm64 | `AwALegado-android-arm64-debug.apk` | Release 优化、调试证书签名。NativeAOT 仍属[实验性功能](https://learn.microsoft.com/dotnet/android/messages/xa1040) |
 | iOS / iPadOS arm64 | `AwALegado-ios-arm64-unsigned.ipa` | iPhone 与 iPad 通用的未签名真机包，需自行签名及配置描述文件后安装 |
