@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -61,6 +62,17 @@ def verify_musl(binary, arch):
     print(f"Verified {loader} and no GLIBC symbol versions", flush=True)
 
 
+def verify_glibc(binary, baseline):
+    # Compare numeric components, not strings (e.g. 2.9 is older than 2.28).
+    info = subprocess.check_output(["readelf", "-VW", binary], text=True)
+    versions = {tuple(map(int, v.split("."))) for v in re.findall(r"\bGLIBC_(\d+(?:\.\d+)+)", info)}
+    require(versions and "GLIBC_PRIVATE" not in info, "Missing or private glibc ABI")
+    highest = ".".join(map(str, max(versions)))
+    require(max(versions) <= tuple(map(int, baseline.split("."))),
+            f"ELF needs GLIBC_{highest}, exceeds requested glibc {baseline}")
+    print(f"Verified GLIBC_{highest} <= {baseline}", flush=True)
+
+
 def linux(rid, binary, work):
     platform_name, cpu = rid.rsplit("-", 1)
     arch, machine, digest = RUNTIMES[cpu]
@@ -68,6 +80,13 @@ def linux(rid, binary, work):
         verify_elf(stream.read(64), machine)
     if platform_name == "linux-musl":
         verify_musl(binary, arch)
+        abi = "musl"
+    else:
+        libc = os.confstr("CS_GNU_LIBC_VERSION")
+        require(libc and re.fullmatch(r"glibc 2\.\d+", libc), "Expected a glibc build host")
+        baseline = libc.split()[1]
+        verify_glibc(binary, baseline)
+        abi = "glibc" + baseline.replace(".", "")
     runtime = work / "runtime"
     run("curl", "-fsSL", "--retry", "4", "-o", runtime,
         f"https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-{arch}")
@@ -79,15 +98,22 @@ def linux(rid, binary, work):
     (app / "usr/bin").mkdir(parents=True)
     shutil.copy2(binary, app / "usr/bin/AwALegado")
     shutil.copytree(ROOT / "licenses", app / "usr/share/doc/awalegado")
-    shutil.copy2(ROOT / "assets/awalegado.png", app)
+    icons = app / "usr/share/icons/hicolor/256x256/apps"
+    icons.mkdir(parents=True)
+    shutil.copy2(ROOT / "assets/awalegado.png", icons)
+    desktop = app / "usr/share/applications/awalegado.desktop"
+    desktop.parent.mkdir(parents=True)
+    (app / "awalegado.png").symlink_to((icons / "awalegado.png").relative_to(app))
     (app / ".DirIcon").symlink_to("awalegado.png")
     (app / "AppRun").symlink_to("usr/bin/AwALegado")
-    (app / "awalegado.desktop").write_text(
+    (app / desktop.name).symlink_to(desktop.relative_to(app))
+    desktop.write_text(
         "[Desktop Entry]\nType=Application\nName=AwALegado\nExec=AwALegado\n"
         "Icon=awalegado\nCategories=Office;Literature;\nTerminal=false\n", encoding="utf-8")
     payload = work / "root.squashfs"
     run("mksquashfs", app, payload, "-noappend", "-all-root", "-no-progress", "-comp", "gzip")
-    image = work / f"AwALegado-{platform_name}-{arch}.AppImage"
+    label = "amd64" if cpu == "x64" else "aarch64"
+    image = work / f"AwALegado-linux-{label}-{abi}.AppImage"
     with image.open("wb") as dest, payload.open("rb") as src:
         dest.write(raw)
         shutil.copyfileobj(src, dest)

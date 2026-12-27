@@ -2,15 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-}" in
-    linux-musl-x64) arch=amd64 ;;
-    linux-musl-arm64) arch=arm64 ;;
+    linux-musl-x64) arch=amd64; label=amd64 ;;
+    linux-musl-arm64) arch=arm64; label=aarch64 ;;
     *) echo 'Usage: bash scripts/linux-musl.sh linux-musl-{x64,arm64}' >&2; exit 2 ;;
 esac
 
 # Keep the runner's JS actions on Ubuntu. Use native Alpine build tools and
 # libraries for both linking and running the application, including X11.
 sdk=mcr.microsoft.com/dotnet/sdk:10.0.405-alpine3.24-aot@sha256:e4be83b20d621e67254c8f1f196565b9e1a00d4a5c40f5134261c9026d7f2901
-out="${OUT_DIR:-$PWD/artifacts}/packages/$1"
+out="${OUT_DIR:-$PWD/artifacts}/packages/linux-$label-musl"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 
