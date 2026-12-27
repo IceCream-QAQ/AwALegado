@@ -48,7 +48,7 @@ python3 scripts/build.py ios-arm64
 
 脚本通过 pip 按 `scripts/dmg-requirements.txt` 中的版本和 SHA-256 安装 dmgbuild 及其依赖。工具只在临时目录中使用，打包结束后自动清理。构建直接写入 Finder 布局，无需授权脚本控制 Finder。
 
-`assets/DmgBackground.png` 是 3∶2 的背景原图。脚本将普通屏和 Retina 两档合并为一张 TIFF，对应 660 × 440 点的窗口。替换插图时，请为左右两个图标和下方文件名留白，并让箭头与 `scripts/build.py` 中的 `locations` 对齐。`assets/DmgVolume.icns` 用作挂载后的磁盘图标。背景和磁盘图标只放在安装盘里。
+`assets/DmgBackground.tiff` 包含两档采用 JPEG 压缩的 sRGB 背景，打包时直接复制到安装盘。替换时按顺序保留 660 × 440 像素（72 DPI）和 1320 × 880 像素（144 DPI），两档都对应 660 × 440 点的窗口。请为左右两个图标和下方文件名留白，并让箭头与 `scripts/build.py` 中的 `locations` 对齐。`assets/DmgVolume.icns` 用作挂载后的磁盘图标。背景和磁盘图标只放在安装盘里。
 
 ## 验证范围
 

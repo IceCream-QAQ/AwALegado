@@ -108,17 +108,17 @@ def macos_dmg(bundle, work):
     finally:
         sys.path.pop(0)
 
-    # tiffutil uses the @2x suffix to assign DPI, even if the input has DPI tags.
+    # Use the two precompressed TIFF frames as-is to avoid re-encoding the artwork.
     width, height = 660, 440
-    background = work / "background.tiff"
-    paper, retina = work / "paper.tiff", work / "paper@2x.tiff"
-    for scale, dest in ((1, paper), (2, retina)):
-        run("sips", "-s", "format", "tiff", "-z", str(height * scale), str(width * scale),
-            ROOT / "assets/DmgBackground.png", "--out", dest)
-    run("tiffutil", "-cathidpicheck", paper, retina, "-out", background)
+    background = ROOT / "assets/DmgBackground.tiff"
     info = subprocess.check_output(["tiffutil", "-info", background], stderr=subprocess.STDOUT, text=True)
-    require("Resolution: 72, 72" in info and "Resolution: 144, 144" in info,
-            "DMG artwork must include both standard and Retina resolutions")
+    frames = info.split("Directory at ")[1:]
+    require(len(frames) == 2, "Expected standard and Retina DMG backgrounds")
+    for scale, frame in enumerate(frames, 1):
+        dpi = 72 * scale
+        require(f"Image Width: {width * scale} Image Length: {height * scale}" in frame
+                and f"Resolution: {dpi}, {dpi}" in frame,
+                f"Incorrect dimensions or DPI for the {scale}x DMG background")
 
     dmg = work / "AwALegado-macos-arm64.dmg"
     icon = ROOT / "assets/DmgVolume.icns"
