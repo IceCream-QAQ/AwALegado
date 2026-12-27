@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0-ios</TargetFramework>
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <DotKtLanguageTargets>$(LanguageTargets)</DotKtLanguageTargets>
+    <LanguageTargets>$(MSBuildThisFileDirectory)Apple.Language.targets</LanguageTargets>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../Reader/AwALegado.Reader.csproj" />

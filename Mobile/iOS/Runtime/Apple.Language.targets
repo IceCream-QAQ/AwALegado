@@ -1,0 +1,9 @@
+<Project>
+  <!-- Retain DotKt's KotlinCompile and CoreCompile. The iOS workload subsequently
+       dispatches to Xamarin.iOS.$(Language).targets and ships no Kotlin target.
+       Its CSharp target loads the common iOS class-library packaging targets. -->
+  <Import Project="$(DotKtLanguageTargets)" />
+  <PropertyGroup>
+    <Language>C#</Language>
+  </PropertyGroup>
+</Project>
