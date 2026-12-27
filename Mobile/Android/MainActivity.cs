@@ -70,7 +70,7 @@ public sealed class MainActivity : AwAUIActivity, IVolumeButtons
 
     void IVolumeButtons.Listen(Func<bool, bool>? handler) => page = handler;
 
-    public override bool DispatchKeyEvent(Android.Views.KeyEvent? e)
+    public override bool DispatchKeyEvent(global::Android.Views.KeyEvent? e)
     {
         if (e is { KeyCode: Keycode.VolumeUp or Keycode.VolumeDown })
         {
