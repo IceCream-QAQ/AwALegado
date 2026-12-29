@@ -125,17 +125,22 @@ class PageTurns(
             anchor.capture(minOf(scroll.ViewportSize.Height, visibleHeight).toDouble())
     }
 
-    fun Align(fallback: Double, lastPage: Boolean): Double {
+    fun ShiftOrigin(delta: Double) {
+        pageBreak = pageBreak?.let { it + delta }
+    }
+
+    fun Align(fallback: Double, lastChapter: Element?): Double {
         Cancel()
         visibleHeight = Float.MAX_VALUE
         repaint()
-        val line = if (lastPage) null else anchor.resolve(settings.Paged)
+        val line = if (lastChapter != null) null else anchor.resolve(settings.Paged)
         val wanted = line ?: fallback
         pageBreak = if (settings.Paged) line else null
         if (!settings.Paged) return wanted
         val pages = measure(scroll, lineHeight, pageBreak)
         if (pages.isEmpty()) return wanted
-        val leaf = pages[if (lastPage) pages.lastIndex else locate(pages, wanted)]
+        val leaf = if (lastChapter == null) pages[locate(pages, wanted)]
+            else pages.lastOrNull { it.chapter === lastChapter } ?: return wanted
         visibleHeight = leaf.height
         return leaf.top
     }

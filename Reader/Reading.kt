@@ -20,6 +20,16 @@ import awaui.kotlin.icons.Icon
 
 private const val tocSize = 50
 
+private class Neighbour(val forward: Boolean) {
+    var pending by state(-1)
+    var failure by state("")
+
+    fun reset() {
+        pending = -1
+        failure = ""
+    }
+}
+
 internal class Reading(
     private val appearance: Appearance,
     private val viewport: Viewport,
@@ -84,9 +94,13 @@ internal class Reading(
     private val filter = ref()
     private var aligning = true
     private var lastY = -1.0
+    private var chapterTop = 0.0
     private var sequence = 0
-    private var pending by state(-1)
-    private var tailError by state("")
+    private val previous = Neighbour(false)
+    private val next = Neighbour(true)
+    private var jumpIndex = -1
+    private var jumpFromEnd = false
+    private var tailSpace by state(0)
     private var restoring = false
     private var releaseLayout: () -> Unit = {}
 
@@ -124,7 +138,6 @@ internal class Reading(
         var height = scroll.ViewportSize.Height
         var measured = current
         var chapterHeight = current.height
-        var chapterTop = start(current)
         val listener = root.LayoutCompleted.subscribe {
             if (paintedWidth != pageWidth) {
                 paintedWidth = pageWidth
@@ -137,14 +150,26 @@ internal class Reading(
             // than the scroll viewport. Snap again using the final line boxes.
             val top = start(current)
             val reflow = measured === current && (turns.LineWidthChanged ||
-                kotlin.math.abs(current.height - chapterHeight) > 1.0 || kotlin.math.abs(top - chapterTop) > 1.0)
+                kotlin.math.abs(current.height - chapterHeight) > 1.0)
             measured = current
             chapterHeight = current.height
-            chapterTop = top
+            val moreRoom = updateTailSpace()
             if (size.Width > 0 && size.Height > 0 && (size.Width != width || size.Height != height || reflow)) {
                 width = size.Width
                 height = size.Height
                 locatePage(false)
+            } else if (!aligning && !leaving && lastY >= 0 && current.height > 0) {
+                // Inserting/removing a section above the viewport changes the
+                // scroll origin. Restore the exact local offset, even if layout
+                // already clamped the old offset or the title is partly visible.
+                val delta = top - chapterTop
+                if (kotlin.math.abs(delta) > 0.5 && (!moreRoom || lastY + delta <= scroll.MaxOffset.Y)) {
+                    chapterTop = top
+                    turns.ShiftOrigin(delta)
+                    scroll.JumpTo(0.0, lastY + delta)
+                    lastY = scroll.OffsetY
+                }
+                if (moreRoom && restoring) locatePage(false)
             }
         }
         val pictures = root.Images.Loaded.subscribe { source, error ->
@@ -155,6 +180,7 @@ internal class Reading(
         }
         releaseLayout = { listener.close(); pictures.close(); selectionChange.close() }
         settings.Orientation?.Request(phonePortrait)
+        preloadNeighbours()
         locatePage(true)
         if (book.DurChapterIndex != page.Index || (session.IsSample && !book.Started)) record(0, true)
         else showPosition()
@@ -179,9 +205,9 @@ internal class Reading(
                 Root?.RequestAfterLayout { if (IsMounted && !covered) paper.Current?.Focus() }
                 return
             }
-        } else if (part.page.Index > page.Index) {
-            // A late summary below the viewport must not interrupt scrolling.
-            afterAppend()
+        } else if (part !== current) {
+            // Layout handles changes above us. A late summary below us
+            // must not interrupt a gesture.
             return
         }
         locatePage(false)
@@ -288,7 +314,19 @@ internal class Reading(
 
     // All sections are direct, contiguous children of the same scroll view.
     // Their window coordinates move together, so their difference is stable.
-    private fun start(part: ChapterSection) = part.top - sections.first().top
+    private fun start(part: ChapterSection) =
+        part.top - (scroll.Element?.FirstChild?.BoundingRect?.Top?.toDouble() ?: part.top)
+
+    // Allow even a one-line chapter to cross the reading line. This spare
+    // room is outside the section so it never contributes to saved progress.
+    private fun updateTailSpace(): Boolean {
+        val last = sections.last()
+        val space = if (!paged && last.page.Next >= 0)
+            kotlin.math.ceil(scroll.ViewportSize.Height - last.height / 2).toInt().coerceAtLeast(0) else 0
+        val grew = space > tailSpace
+        tailSpace = space
+        return grew
+    }
 
     private fun followToc() {
         val row = currentRow.Current
@@ -341,7 +379,7 @@ internal class Reading(
             if (IsMounted && !leaving) {
                 syncTurns()
                 val limit = scroll.MaxOffset.Y.toDouble()
-                val chapterTop = start(current)
+                chapterTop = start(current)
                 val mark = destination
                 if (mark != null && mark.Value.ChapterIndex == page.Index && !loading && current.height > 0) {
                     destination = null
@@ -354,8 +392,9 @@ internal class Reading(
                     }
                     record(ratio.coerceIn(0, 10000), true)
                 }
-                val fallback = if (fromEnd) limit else chapterTop + pos / 10000.0 * current.height
-                val wanted = turns.Align(fallback, fromEnd)
+                val fallback = if (fromEnd) chapterTop + (current.height - scroll.ViewportSize.Height).coerceAtLeast(0.0)
+                    else chapterTop + pos / 10000.0 * current.height
+                val wanted = turns.Align(fallback, if (fromEnd) current.bounds.Current else null)
                 // Saved near the foot of a chapter? The following chapter may
                 // still be loading. Finish restoring once it adds enough space.
                 restoring = wanted > limit + 0.5 && sections.last().page.Next >= 0
@@ -372,7 +411,6 @@ internal class Reading(
                     record(((lastY - start(current)) * 10000 / current.height).toInt().coerceIn(0, 10000), true)
                 if (focus && !covered) paper.Current?.Focus()
                 followToc()
-                checkAhead()
             }
         }
     }
@@ -392,16 +430,16 @@ internal class Reading(
         // but express position as the viewport top within just that chapter.
         val line = y + if (paged) 0.5 else 60.0
         val here = sections.lastOrNull { it.height > 0 && start(it) <= line } ?: return
+        chapterTop = start(here)
         turns.Remember()
-        val location = ((y - start(here)) * 10000.0 / here.height + 0.5).toInt().coerceIn(0, 10000)
+        val location = ((y - chapterTop) * 10000.0 / here.height + 0.5).toInt().coerceIn(0, 10000)
         if (current !== here) {
-            current = here
+            centerOn(here)
             tocPage = page.Index / tocSize
             record(location, true)
             if (panel !== here) panel?.discussion?.close()
             Root?.RequestAfterLayout { if (IsMounted) followToc() }
         } else if (pos != location) record(location, false)
-        checkAhead()
     }
 
     private fun record(position: Int, now: Boolean) {
@@ -419,53 +457,59 @@ internal class Reading(
         }
     }
 
-    private fun checkAhead() {
-        if (!IsMounted || aligning || pending >= 0 || leaving || loading || tailError.isNotEmpty()) return
-        val last = sections.last()
-        val viewport = scroll.ViewportSize.Height.toDouble()
-        if (last.height <= 0 || viewport <= 0 || last.page.Next <= last.page.Index) return
-        val remaining = start(last) + last.height - scroll.OffsetY - viewport
-        if (remaining <= viewport * 1.25) loadNext()
+    private fun preloadNeighbours() {
+        preload(previous)
+        preload(next)
     }
 
-    private fun afterAppend() {
-        if (restoring) locatePage(false)
-        else Root?.RequestAfterLayout { checkAhead() }
-    }
-
-    private fun loadNext() {
-        if (pending >= 0 || leaving || loading) return
-        val last = sections.last()
-        val index = last.page.Next
-        if (index <= last.page.Index) return
-        tailError = ""
-        pending = index
-        session.Chapter(book.Id, index, true, { received ->
-            if (IsMounted && !leaving && sections.last() === last && pending == index) {
-                pending = -1
-                val next = section(received)
-                // Keep a few chapters for scrolling back, not the whole novel.
-                val at = sections.indexOf(current)
-                val trim = if (at >= 4) at - 2 else 0
-                for (old in sections.take(trim)) {
-                    if (panel === old) panel = null
-                    old.discussion.dispose()
-                }
-                sections = sections.drop(trim) + next
+    private fun preload(edge: Neighbour) {
+        if (leaving || edge.pending >= 0) return
+        val owner = current
+        val index = if (edge.forward) page.Next else page.Previous
+        if (index < 0 || (if (edge.forward) index <= page.Index else index >= page.Index) ||
+            sections.any { it.page.Index == index }) return
+        edge.failure = ""
+        edge.pending = index
+        session.Preload(book.Id, index, edge.forward, { received ->
+            if (IsMounted && !leaving && current === owner && edge.pending == index) {
+                edge.pending = -1
+                val part = section(received)
+                sections = if (edge.forward) sections + part else listOf(part) + sections
+                if (edge.forward) updateTailSpace()
+                part.discussion.attach(received)
                 repaintMarks()
-                next.discussion.attach(received)
-                if (loading) jump(next)
-                else if (trim > 0) locatePage(false)
-                else afterAppend()
+                if (jumpIndex == index) jump(part, jumpFromEnd)
+                else if (restoring && edge.forward) locatePage(false)
             }
         }, { reason ->
-            if (IsMounted && pending == index) {
-                pending = -1
-                tailError = reason
-                if (loading) { destination = null; problem = reason }
-                loading = false
+            if (IsMounted && !leaving && current === owner && edge.pending == index) {
+                edge.pending = -1
+                edge.failure = reason
+                if (jumpIndex == index) failedJump(reason)
             }
         })
+    }
+
+    // All paths (scrolling, pagination, TOC, bookmark and direct navigation)
+    // keep the same three-section window. Server indices can skip volumes.
+    private fun centerOn(target: ChapterSection) {
+        if (current === target) return
+        session.CancelPreloads()
+        previous.reset()
+        next.reset()
+        current = target
+        val before = sections.firstOrNull { it.page.Index == page.Previous }
+        val after = sections.firstOrNull { it.page.Index == page.Next }
+        for (part in sections) {
+            if (part === target || part === before || part === after) continue
+            if (panel === part) panel = null
+            part.discussion.dispose()
+        }
+        sections = listOfNotNull(before, target, after)
+        // The old tail may have been the full-height end of the book. Reserve
+        // room before layout can clamp the offset to the new, shorter extent.
+        updateTailSpace()
+        preloadNeighbours()
     }
 
     private fun jump(target: ChapterSection, fromEnd: Boolean = false) {
@@ -473,8 +517,9 @@ internal class Reading(
         problem = ""
         compactToc = false
         loading = false
+        jumpIndex = -1
         val changed = target !== current
-        current = target
+        centerOn(target)
         repaintMarks()
         tocPage = page.Index / tocSize
         needle = ""
@@ -487,32 +532,42 @@ internal class Reading(
         if (index < 0 || loading || leaving) return
         stopVoice()
         turns.Cancel()
+        scroll.Stop()
         showType = false
         val cached = sections.firstOrNull { it.page.Index == index }
         if (cached != null) { jump(cached, fromEnd); return }
         problem = ""
         loading = true
-        // A click on Next while read-ahead is running reuses its response.
-        if (pending == index) return
-        pending = -1
-        session.Chapter(book.Id, index, false, { received ->
-            if (IsMounted && !leaving) {
-                for (part in sections) part.discussion.dispose()
-                panel = null
+        jumpIndex = index
+        jumpFromEnd = fromEnd
+        // Explicit navigation can take over either in-flight prefetch.
+        if (previous.pending == index || next.pending == index) return
+        session.Chapter(book.Id, index, { received ->
+            if (IsMounted && !leaving && jumpIndex == index) {
                 val target = section(received)
-                sections = listOf(target)
-                tailError = ""
                 target.discussion.attach(received)
                 jump(target, fromEnd)
             }
-        }, { reason -> destination = null; problem = reason; loading = false })
+        }, { reason -> failedJump(reason) })
+    }
+
+    private fun failedJump(reason: String) {
+        destination = null
+        jumpIndex = -1
+        problem = reason
+        loading = false
     }
 
     private fun cancelLoad() {
         destination = null
+        jumpIndex = -1
         session.Cancel()
-        if (pending >= 0) tailError = "已取消加载"
-        pending = -1
+        for (edge in listOf(previous, next)) {
+            if (edge.pending >= 0) {
+                edge.pending = -1
+                edge.failure = "已取消加载"
+            }
+        }
         loading = false
     }
 
@@ -819,24 +874,36 @@ internal class Reading(
             .configureElement { it.Role = Role.Navigation; it.AriaLabel = "章节目录" }
     }
 
+    private fun UiScope.neighbourStatus(edge: Neighbour) {
+        val key = if (edge.forward) "next" else "previous"
+        val title = if (edge.forward) "下一章" else "上一章"
+        if (edge.failure.isNotEmpty()) {
+            HStack(10) {
+                Icon("circle-alert").size(15)
+                Text("${title}加载失败　${edge.failure}").classes("note").expanded().single()
+                Button("重试") { preload(edge) }.classes("outline").id("retry-$key")
+            }.key("$key-error").fillWidth().fixed().id("$key-error").height(72)
+                .css("max-width:764px;padding:0 ${if (pageWidth < 600) 16 else 48}px;align-items:center")
+        } else if (edge.pending >= 0) {
+            // Keep the retry and loading rows equal in height, including
+            // when they are mounted above the current chapter.
+            Text("正在加载$title…").classes("hint").height(72).css("padding:23px 0 31px;text-align:center")
+                .id("loading-$key").key("loading-$key").fixed()
+        }
+    }
+
     private fun UiScope.article() {
         ScrollView(scroll) {
             val width = pageWidth
+            if (!paged) neighbourStatus(previous)
             for (part in sections) part.article(this, part === current, song, fontPx, width)
             if (paged) {
                 // Let the final partial page reach the top without clipping or
                 // repeating the end of the previous page.
                 VStack {}.fillHeight().fixed().key("page-tail")
-            } else if (tailError.isNotEmpty()) {
-                HStack(10) {
-                    Icon("circle-alert").size(15)
-                    Text("下一章加载失败　$tailError").classes("note").expanded().single()
-                    Button("重试") { loadNext() }.classes("outline").id("retry-next")
-                }.key("next-error").fillWidth().fixed().id("next-error")
-                    .css("max-width:764px;padding:20px ${if (width < 600) 16 else 48}px 36px")
-            } else if (pending >= 0) {
-                Text("正在加载下一章…").classes("hint").css("padding:22px 0 30px;text-align:center")
-                    .id("loading-next").key("loading-next").fixed()
+            } else {
+                neighbourStatus(next)
+                if (tailSpace > 0) VStack {}.height(tailSpace).fixed().key("short-tail")
             }
         }.id("article").ref(paper).expanded().fillWidth().key("article")
             .css("align-items:center;min-height:0;min-width:0;outline:none")

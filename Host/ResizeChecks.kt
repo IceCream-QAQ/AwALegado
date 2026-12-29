@@ -510,6 +510,26 @@ internal class ResizeChecks(
         println("PASS page gestures, mode changes, rotation and tap settings")
     }
 
+    // Start inside chapter two after a fresh open, with no prior scroll history.
+    fun pullToPrevious() {
+        resize(Size(390f, 844f), Thickness(0.0, 47.0, 0.0, 34.0))
+        val article = get("article")
+        val box = article.BoundingRect
+        val start = Point(box.Center.X, box.Top + 95f)
+        val end = Point(start.X, box.Bottom - 75f)
+        touch(RawPointerEventType.Down, start)
+        for (step in 1..10)
+            touch(RawPointerEventType.Move, Point(start.X, start.Y + (end.Y - start.Y) * step / 10))
+        touch(RawPointerEventType.Up, end)
+        checkNotNull(article.ScrollController).Stop()
+        repeat(3) { pump() }
+        check(get("article") === article && get("position").TextContent.contains("第 1 /"))
+        check(get("section-1").BoundingRect.Top in box.Top..box.Bottom)
+        saveFrame(host, "$prefix-reverse.png")
+        resize(original)
+        println("PASS touch scroll from a resumed chapter into its predecessor")
+    }
+
     fun reading() {
         val article = get("article")
         val scroll = checkNotNull(article.ScrollController)

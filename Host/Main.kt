@@ -267,6 +267,55 @@ private fun preview(args: Array<String>) {
             val frame = checkNotNull(find("article")).BoundingRect
             return scroll().OffsetY + section.BoundingRect.Top - frame.Top
         }
+        fun checkWindow(index: Int, previous: Int, next: Int) {
+            if (previous >= 0) waitFor("section-$previous")
+            if (next >= 0) waitFor("section-$next")
+            pump()
+            checkChapter(index)
+            val article = checkNotNull(find("article"))
+            val actual = mutableListOf<String>()
+            for (i in 0 until article.ChildCount) {
+                val id = article.Children[i].Id.orEmpty()
+                if (id.startsWith("section-")) actual.add(id)
+            }
+            val expected = listOf(previous, index, next).filter { it >= 0 }.map { "section-$it" }
+            check(actual == expected) { "Chapter $index: expected $expected, got $actual" }
+        }
+        fun checkShortBook() {
+            fun windowAt(index: Int) {
+                checkWindow(index, index - 1, if (index == 6) -1 else index + 1)
+                val y = scroll().OffsetY - chapterTop(index)
+                check(kotlin.math.abs(y) < 2.0) { "Chapter $index shifted by $y" }
+            }
+            jumpTo(6)
+            waitFor("position", "第 7 /")
+            windowAt(6)
+            val last = checkNotNull(find("section-6"))
+            for (index in 5 downTo 0) {
+                track(chapterTop(index) - scroll().OffsetY)
+                windowAt(index)
+            }
+            check(!last.IsAttached)
+            for (index in 1..6) {
+                track(chapterTop(index) - scroll().OffsetY)
+                windowAt(index)
+            }
+            check(find("section-6") !== last)
+            // The active chapter changes before its heading reaches the top.
+            // Dropping an older chapter must preserve even a negative offset.
+            jumpTo(3)
+            windowAt(3)
+            val middle = checkNotNull(find("section-3"))
+            track(chapterTop(4) - scroll().OffsetY - 30.0)
+            checkWindow(4, 3, 5)
+            check(find("section-3") === middle && kotlin.math.abs(scroll().OffsetY - chapterTop(4) + 30.0) < 2.0)
+            track(chapterTop(3) - scroll().OffsetY)
+            windowAt(3)
+            jumpTo(0)
+            waitFor("position", "第 1 /")
+            windowAt(0)
+            println("PASS short chapters in both directions, direct jump, eviction and reload")
+        }
         fun checkContinuous() {
             val article = checkNotNull(find("article"))
             val first = checkNotNull(find("section-0"))
@@ -311,13 +360,23 @@ private fun preview(args: Array<String>) {
             click("book-1")
             waitFor("chapter-heading", if (live) "夜航" else "第二章")
             if (!live) waitFor("review-2")
-            pump()
+            checkWindow(1, 0, 2)
             check(kotlin.math.abs(scroll().OffsetY - chapterTop(1) - relative) < 2.0) {
                 "Wrong chapter offset after reopening: expected $relative, got ${scroll().OffsetY}"
             }
+            if (resize != null) resize.pullToPrevious()
+            else track(chapterTop(1) - scroll().OffsetY - 145.0)
+            checkWindow(0, -1, 1)
+            track(chapterTop(1) - scroll().OffsetY + relative)
+            checkWindow(1, 0, 2)
             val secondEnd = chapterTop(1) + checkNotNull(find("section-1")).BoundingRect.Height
-            scroll().JumpTo(0.0, (secondEnd - viewport * 1.2).coerceAtLeast(0.0))
+            // With a short chapter on a tablet, 1.2 screens before its
+            // end can be back inside chapter one, which evicts chapter three.
+            // Approach the end without reversing the user's scroll.
+            if (secondEnd - viewport * 1.2 > scroll().OffsetY)
+                scroll().JumpTo(0.0, secondEnd - viewport * 1.2)
             waitFor("end-of-book")
+            checkChapter(1)
             track(chapterTop(2) - scroll().OffsetY + 10)
             waitFor("position", "第 3 /")
             check(find("next")?.IsDisabled == true)
@@ -342,8 +401,8 @@ private fun preview(args: Array<String>) {
             checkChapter(0)
             for (index in 2..8) {
                 waitFor("section-$index")
-                // The same two short chapters can be shorter than one tall
-                // phone screen. Wait for the target to be scrollable.
+                // The two short chapters can be shorter than one tall phone
+                // screen. No fourth chapter should be needed to reach this one.
                 for (i in 0..500) {
                     if (scroll().MaxOffset.Y >= chapterTop(index).toFloat() + 80f) break
                     pump()
@@ -352,7 +411,7 @@ private fun preview(args: Array<String>) {
                 check(point <= scroll().MaxOffset.Y.toDouble() + 0.5) { "Read-ahead stalled before $index" }
                 track(point - scroll().OffsetY)
                 waitFor("position", "第 ${index+1} /")
-                checkChapter(index)
+                checkWindow(index, if (index == 2) 0 else index - 1, index + 1)
                 pump()
                 val offset = scroll().OffsetY - chapterTop(index)
                 check(kotlin.math.abs(offset - 80.0) < 3.0) { "Chapter $index moved to $offset instead of 80" }
@@ -370,11 +429,25 @@ private fun preview(args: Array<String>) {
             waitFor("end-of-book")
             checkChapter(11)
             check(find("next-error") == null)
-            jumpTo(0)
-            waitFor("section-2")
+            waitFor("previous-error")
+            click("retry-previous")
+            waitFor("previous-error")
+            checkChapter(11)
+            check(kotlin.math.abs(scroll().OffsetY - chapterTop(11)) < 2.0) {
+                "Previous chapter retry shifted the title by ${scroll().OffsetY - chapterTop(11)}"
+            }
+            jumpTo(7)
+            checkWindow(7, 6, 8)
+            for (index in 6 downTo 2) {
+                track(chapterTop(index) + 40.0 - scroll().OffsetY)
+                checkWindow(index, if (index == 2) 0 else index - 1, index + 1)
+                check(kotlin.math.abs(scroll().OffsetY - chapterTop(index) - 40.0) < 3.0)
+            }
+            track(-scroll().OffsetY)
+            checkWindow(0, -1, 2)
             click("back")
             waitFor("shelf")
-            println("PASS short chapters, volume skip, bounded chapter history, failed read-ahead and retry")
+            println("PASS bidirectional short chapters, volume skip, three sections, error and retry at either end")
         }
         fun checkVoices() {
             fun state(id: String, label: String) {
@@ -705,7 +778,8 @@ private fun preview(args: Array<String>) {
             waitFor("import-first")
             for (i in 0..100) { if (find("notice") == null) break; pump() }
             val picker = platform.HeadlessStorageProvider
-            picker.EnqueueOpenFile(picker.CreateFile("山水集.txt", "第一章 湖心\n窗前的湖面泛起点点涟漪。\n石桥的另一端，灯火明灭。\n第二章 晚风\n渡口无人。"))
+            picker.EnqueueOpenFile(picker.CreateFile("山水集.txt", "第一章 湖心\n窗前的湖面泛起点点涟漪。\n石桥的另一端，灯火明灭。\n第二章 晚风\n渡口无人。" +
+                "\n第三章 月光\n湖上有船。\n第四章 归帆\n树影摇曳。\n第五章 细雨\n水面泛波。\n第六章 过桥\n路灯亮起。\n第七章 归来\n远处是家。"))
             click("import-first")
             waitFor("continue")
             saveFrame(host, "$prefix-local.png")
@@ -714,6 +788,7 @@ private fun preview(args: Array<String>) {
             waitFor("article")
             resize?.phoneReading(app)
             checkNotes()
+            checkShortBook()
             click("back")
             waitFor("shelf")
             resize?.returnedToShelf(app)

@@ -45,13 +45,24 @@ class Session internal constructor(
     val IsAccount = library is AccountLibrary
     val SupportsReviews = library is IReviewSource
     private val request = RequestSlot(dispatch)
+    // Neither neighbour should cancel or block the other (or a direct jump).
+    private val previousChapter = RequestSlot(dispatch)
+    private val nextChapter = RequestSlot(dispatch)
     private var saves = ProgressWriter(library)
     private var closed = false
 
     fun Reviews(book: Book, page: Page): ChapterReviews? =
         if (book.HasReview && library is IReviewSource) ChapterReviews(library, page, dispatch) else null
 
-    fun Cancel() = request.cancel()
+    fun CancelPreloads() {
+        previousChapter.cancel()
+        nextChapter.cancel()
+    }
+
+    fun Cancel() {
+        request.cancel()
+        CancelPreloads()
+    }
 
     fun Shelf(done: (Array<Book>) -> Unit, error: (String) -> Unit) =
         request.run({ library.Shelf(it) }, { Notes?.Shelf(it); done(it) }, error)
@@ -81,9 +92,13 @@ class Session internal constructor(
         }, error)
     }
 
-    fun Chapter(id: Long, index: Int, background: Boolean, done: (Page) -> Unit, error: (String) -> Unit) {
-        request.run({ ct ->
-            if (library is AccountLibrary) library.readChapter(id, index, background, ct)
+    fun Chapter(id: Long, index: Int, done: (Page) -> Unit, error: (String) -> Unit) =
+        request.run({ library.Read(id, index, it) }, done, error)
+
+    fun Preload(id: Long, index: Int, forward: Boolean, done: (Page) -> Unit, error: (String) -> Unit) {
+        val slot = if (forward) nextChapter else previousChapter
+        slot.run({ ct ->
+            if (library is AccountLibrary) library.readChapter(id, index, true, ct)
             else library.Read(id, index, ct)
         }, done, error)
     }
@@ -108,6 +123,8 @@ class Session internal constructor(
         closed = true
         Notes?.Close()
         request.close()
+        previousChapter.close()
+        nextChapter.close()
         saves.Flush().Wait(TimeSpan.FromSeconds(2.0))
     }
 }

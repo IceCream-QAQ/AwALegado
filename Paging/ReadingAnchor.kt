@@ -74,6 +74,13 @@ internal class ReadingAnchor(private val scroll: ScrollController) {
     }
 
     fun capture(visible: Double) {
+        // A chapter boundary can have no complete line. Drop the prior
+        // paragraph and its layout when the window moves past that chapter.
+        captureLine(visible)
+        if (!valid) clear()
+    }
+
+    private fun captureLine(visible: Double) {
         paragraphId = null
         val article = scroll.Element ?: return
         val origin = article.FirstChild?.BoundingRect?.Top ?: return
