@@ -15,6 +15,8 @@ private class VoiceServer : HttpMessageHandler() {
     var redirect = ""
     var payload = "RIFF0000WAVEdata"
     var length = 0L
+    var delayed = false
+    var repeatRedirect = false
     override fun SendAsync(request: HttpRequestMessage, cancellationToken: CancellationToken): Task1<HttpResponseMessage> {
         check(request.Method == HttpMethod.Get)
         check(request.Headers.Authorization == null && !request.Headers.Contains("X-API-Key"))
@@ -22,12 +24,15 @@ private class VoiceServer : HttpMessageHandler() {
         requests.add(checkNotNull(request.RequestUri).AbsoluteUri)
         val reply = if (redirect.isNotEmpty()) HttpResponseMessage(HttpStatusCode.Redirect).apply {
             Headers.Location = Uri(redirect, System.UriKind.RelativeOrAbsolute)
-            redirect = ""
+            if (!repeatRedirect) redirect = ""
         } else HttpResponseMessage(HttpStatusCode.OK).apply {
             Content = ByteArrayContent(Encoding.ASCII.GetBytes(payload))
             if (length > 0) Content.Headers.ContentLength = length
         }
-        return Task.FromResult(reply)
+        return if (delayed) backgroundTask {
+            Task.Delay(35, cancellationToken).await()
+            reply
+        } else Task.FromResult(reply)
     }
 }
 
@@ -77,6 +82,22 @@ internal suspend fun voices() {
         server.redirect = "http://files.invalid/media"
         rejected { loader.Load(url, ct) }
         check(server.requests.size == 4)
+        // Real redirect chains suspend on both headers, unlike FromResult.
+        server.delayed = true
+        server.redirect = "https://files.invalid/final.wav"
+        try {
+            check(loader.Load("http://files.invalid/first", ct).Mime == "audio/wav")
+        } finally {
+            check(server.requests.size == 6) { "Expected two HTTP calls for 302 then 200, observed ${server.requests.size - 4}" }
+        }
+        check(server.requests.takeLast(2) == listOf("http://files.invalid/first", "https://files.invalid/final.wav"))
+        server.redirect = "/final.wav"
+        server.repeatRedirect = true
+        rejected("语音地址无效") { loader.Load(url, ct) }
+        check(server.requests.size == 10)
+        server.redirect = ""
+        server.repeatRedirect = false
+        server.delayed = false
         server.payload = "ID3-audio-mp3"
         check(loader.Load(url, ct).Mime == "audio/mpeg")
         server.payload = "1234ftypM4A "

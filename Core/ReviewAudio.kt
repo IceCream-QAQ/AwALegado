@@ -49,35 +49,44 @@ class VoiceLoader(private val http: HttpClient = voiceHttp) {
 
     suspend fun Load(raw: String, ct: CancellationToken): VoiceRecording {
         ct.ThrowIfCancellationRequested()
-        var url = address(raw)
+        val url = address(raw)
         val timeout = CancellationTokenSource.CreateLinkedTokenSource(ct)
         try {
             timeout.CancelAfter(TimeSpan.FromSeconds(25.0))
-            val token = timeout.Token
-            var redirects = 0
-            while (true) {
-                val request = HttpRequestMessage(HttpMethod.Get, url)
-                try {
-                    request.Headers.Accept.ParseAdd("audio/*, application/octet-stream")
-                    val response = http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).await()
-                    try {
-                        val status = Convert.ToInt32(response.StatusCode)
-                        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                            val location = response.Headers.Location
-                            if (location == null || ++redirects > 3) throw ReaderError("语音地址无效")
-                            val next = address(Uri(url, location).AbsoluteUri)
-                            if (url.Scheme == "https" && next.Scheme != "https") throw ReaderError("语音地址无效")
-                            url = next
-                            continue
-                        }
-                        if (!response.IsSuccessStatusCode) throw ReaderError("语音加载失败")
-                        if ((response.Content.Headers.ContentLength ?: 0L) > maxVoiceBytes)
-                            throw ReaderError("语音超过 12 MiB")
-                        response.Content.LoadIntoBufferAsync(maxVoiceBytes.toLong(), token).await()
-                        return recording(response.Content.ReadAsByteArrayAsync(token).await())
-                    } finally { response.Dispose() }
-                } finally { request.Dispose() }
-            }
+            return fetch(url, timeout.Token, 0)
         } finally { timeout.Dispose() }
+    }
+
+    // With DotKt 0.9.37 a suspended SendAsync in the old continue/finally
+    // loop could resume on the same 302 without issuing the next request.
+    // One invocation per hop, sharing one deadline. Always dispose the prior
+    // response before following Location. The depth is at most four.
+    private suspend fun fetch(url: Uri, token: CancellationToken, hop: Int): VoiceRecording {
+        token.ThrowIfCancellationRequested()
+        val request = HttpRequestMessage(HttpMethod.Get, url)
+        val next: Uri
+        try {
+            request.Headers.Accept.ParseAdd("audio/*, application/octet-stream")
+            val response = http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).await()
+            try {
+                val status = Convert.ToInt32(response.StatusCode)
+                if (status in listOf(301, 302, 303, 307, 308)) {
+                    val location = response.Headers.Location
+                    if (location == null || hop >= 3) throw ReaderError("语音地址无效")
+                    next = address(Uri(url, location).AbsoluteUri)
+                    if (url.Scheme == "https" && next.Scheme != "https") throw ReaderError("语音地址无效")
+                } else {
+                    if (!response.IsSuccessStatusCode) {
+                        throw ReaderError("语音加载失败")
+                    }
+                    if ((response.Content.Headers.ContentLength ?: 0L) > maxVoiceBytes)
+                        throw ReaderError("语音超过 12 MiB")
+                    response.Content.LoadIntoBufferAsync(maxVoiceBytes.toLong(), token).await()
+                    val bytes = response.Content.ReadAsByteArrayAsync(token).await()
+                    return recording(bytes)
+                }
+            } finally { response.Dispose() }
+        } finally { request.Dispose() }
+        return fetch(next, token, hop + 1)
     }
 }

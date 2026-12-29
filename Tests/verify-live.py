@@ -57,6 +57,13 @@ class Voices(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         self.server.requests.append(self.path)
+        if self.path == "/comment.wav":
+            # Confirm the second HTTP request actually reaches the server.
+            self.send_response(302)
+            self.send_header("Location", "/redirected.wav")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/reply.wav" and self.server.requests.count(self.path) % 2:
             self.send_error(503)
             return
@@ -158,10 +165,10 @@ def verify(binary, out, size, voices, native_audio):
                         "AWALEGADO_TEST_PASSWORD": credentials["password"]})
     verify_images(True)
     print("PASS custom and fallback covers, anonymous and proxied avatars, no forwarded app credentials")
-    expected = ["/comment.wav", "/preview.wav", "/reply.wav", "/reply.wav"]
+    expected = ["/comment.wav", "/redirected.wav", "/preview.wav", "/reply.wav", "/reply.wav"]
     expected += ["/chapter.wav"] * (3 if native_audio else 5)
     assert not voices.leaked and voices.requests == expected * (2 if reviews else 1), voices.requests
-    print("PASS on-demand anonymous voice downloads, retry and no background prefetch")
+    print("PASS on-demand anonymous voice downloads, 302 to 200, retry and no background prefetch")
     if marks:
         assert not request("/openapi/v1/books/1/bookmarks", headers={"X-API-Key": key})
         assert "晚风" in request("/openapi/v1/books/1/highlights", headers={"X-API-Key": key})[0]["note"]
