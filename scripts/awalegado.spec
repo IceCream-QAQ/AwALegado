@@ -10,7 +10,7 @@ Summary:        Native desktop reader for Legado Web
 License:        NOASSERTION
 URL:            https://github.com/IceCream-QAQ/AwALegado
 Requires:       glibc >= %{glibc_floor}
-Requires:       libicu, openssl-libs, ca-certificates, fontconfig, libX11
+Requires:       libicu, openssl-libs, ca-certificates, fontconfig, libX11, sqlite-libs
 
 %description
 AwALegado synchronizes books and reading progress with Legado Web.

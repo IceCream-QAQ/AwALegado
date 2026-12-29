@@ -51,7 +51,10 @@ abstract class ReaderActivity : AwAUIActivity(), IVolumeButtons {
         home = app
         val settings = app.readingOptions()
         settings.Buttons = this
-        FilesDir?.AbsolutePath?.let { settings.Store = JsonFilePreferencesStore(Path.Combine(it, "reader.json")) }
+        FilesDir?.AbsolutePath?.let {
+            settings.Store = JsonFilePreferencesStore(Path.Combine(it, "reader.json"))
+            app.LibraryStorage = AndroidLibraryStorage(it)
+        }
         val back = context.Platform.GetService<IBackButtonService>()
         if (back != null) {
             val link = back.BackRequested.subscribe {

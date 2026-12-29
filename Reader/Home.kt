@@ -3,6 +3,8 @@ package awalegado
 import AwAUI.Platform.KeyModifiers
 import AwAUI.Platform.PhysicalKey
 import AwAUI.Platform.PointerButtons
+import AwAUI.Platform.FilePickerOptions
+import AwAUI.Platform.FilePickerFileType
 import AwAUI.UI.ImageSource
 import AwAUI.UI.KeyEvent
 import AwAUI.UI.Role
@@ -50,6 +52,9 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     fun readingOptions(): ReadingSettings = readingSettings
     private var screen by state("connect")
     private var session: Session? = null
+    var LibraryStorage: ReaderStorage? = null
+    private var previous: Session? = null
+    private var previousShelf = emptyArray<Book>()
     private var shelf by state(emptyArray<Book>())
     private val viewport = Viewport()
     private val model = ShelfModel(viewport)
@@ -140,6 +145,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                 model.overlay && model.sidebar -> model.sidebar = false
                 busy.isNotEmpty() || message.isNotEmpty() -> cancel()
                 model.navigateBack() -> return true
+                session?.IsLocal == true -> disconnect()
                 session?.IsSample == true -> disconnect()
                 else -> return false
             }
@@ -196,6 +202,9 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
 
     fun close() {
         endLogin()
+        previous?.Dispose()
+        previous = null
+        previousShelf = emptyArray<Book>()
         session?.Dispose()
         session = null
     }
@@ -218,7 +227,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
 
     private fun enter(connection: Session, credential: String, restoring: Boolean = false) {
         session = connection
-        busy = "正在同步书架"
+        busy = if (connection.IsLocal) "正在读取本地书架" else "正在同步书架"
         connection.Shelf({ books ->
             apiKey = ""
             password = ""
@@ -230,7 +239,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
             }
             // Do not rewrite the vault on every cold start. A transient network
             // error before this point leaves the last working login intact.
-            if (connection.IsSample || restoring) openShelf()
+            if (connection.IsSample || connection.IsLocal || restoring) openShelf()
             else storeLogin(if (remember) credential else null, openShelf)
         }, { fail(it, restoring) })
     }
@@ -517,9 +526,99 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         Button("取消登录") { cancel() }.classes("link").fillWidth().id("cancel-verification").css("margin-top:9px")
     }
 
+    private fun libraryStorage(): ReaderStorage {
+        val supplied = LibraryStorage
+        if (supplied != null) return supplied
+        val store = if (isolated) NativeStorage(System.IO.Directory.CreateTempSubdirectory("AwALegado-").FullName)
+            else NativeStorage.desktop()
+        LibraryStorage = store
+        return store
+    }
+
+    private fun localShelf() {
+        if (busy.isNotEmpty() || storageBusy || session?.IsLocal == true) return
+        val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
+        endLogin()
+        message = ""
+        password = ""
+        apiKey = ""
+        if (screen == "shelf") {
+            previous = session
+            previousShelf = shelf
+        } else close()
+        model.choose(0)
+        if (model.overlay) model.sidebar = false
+        val local = Session.Local(libraryStorage()) { dispatcher.Post(it) }
+        session = local
+        shelf = emptyArray<Book>()
+        screen = "shelf"
+        enter(local, "")
+    }
+
+    private fun importBook() {
+        val local = session ?: return
+        if (!local.IsLocal || busy.isNotEmpty()) return
+        val files = Root?.Platform?.Files ?: return
+        val options = FilePickerOptions()
+        options.Title = "导入图书"
+        val type = FilePickerFileType("电子书和纯文本")
+        for (pattern in listOf("*.txt", "*.epub", "*.md", "*.text")) type.Patterns.Add(pattern)
+        for (mime in listOf("text/plain", "application/epub+zip", "text/markdown")) type.MimeTypes.Add(mime)
+        for (uti in listOf("public.plain-text", "org.idpf.epub-container", "net.daringfireball.markdown"))
+            type.AppleUniformTypeIdentifiers.Add(uti)
+        options.FileTypes.Add(type)
+        message = ""
+        busy = "正在导入图书"
+        try {
+            // Present the platform picker on the UI thread, read its stream on a worker.
+            val choice = files.OpenFileAsync(options)
+            local.Import({ library, token ->
+                val file = choice.await()
+                if (file == null) null else {
+                    token.ThrowIfCancellationRequested()
+                    val input = file.OpenReadAsync().await()
+                    try { library.Import(file.Name, input, token) } finally { input.Dispose() }
+                }
+            }, { added ->
+                busy = ""
+                if (added != null) {
+                    model.reset()
+                    model.choose(0)
+                    val duplicate = shelf.any { it.Id == added.Id }
+                    if (duplicate) message = "《${added.Name}》已在本地书架。"
+                    else shelf = (listOf(added) + shelf.toList()).toTypedArray()
+                }
+            }, { fail(it) })
+        } catch (_: Exception) { fail("无法打开系统文件选择器。") }
+    }
+
+    private fun removeLocal(book: Book) {
+        if (busy.isNotEmpty()) return
+        val local = session ?: return
+        if (!local.IsLocal) return
+        busy = "正在移除图书"
+        local.RemoveLocal(book.Id, {
+            busy = ""
+            shelf = shelf.filter { it.Id != book.Id }.toTypedArray()
+            model.removing = 0
+            if (shelf.isEmpty()) model.managing = false
+        }, { fail("移除未完成，请刷新本地书架。") })
+    }
+
     private fun disconnect() {
         message = ""
-        if (session?.IsSample == false) forget()
+        if (session?.IsLocal == true) {
+            session?.Dispose()
+            session = previous
+            previous = null
+            shelf = previousShelf
+            previousShelf = emptyArray<Book>()
+            model.reset()
+            model.choose(0)
+            busy = ""
+            if (model.overlay) model.sidebar = false
+            if (session != null) return
+        } else if (session?.IsSample == false) forget()
         close()
         username = ""
         fieldsReady = false
@@ -619,9 +718,14 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                                         Icon(if (storageBusy) "clock" else if (waiting) "x" else "arrow-right").size(15)
                                     }
                                 }.classes("primary").id("connect").fillWidth().disabled { storageBusy }.css("margin-top:${sectionGap}px")
-                                Button(action = { connect(true) }) {
-                                    HStack(7) { Icon("book-open").size(15); Text("打开试读书架") }
-                                }.classes("outline").fillWidth().css("margin-top:10px").id("sample").disabled { waiting }
+                                HStack(8) {
+                                    Button(action = { localShelf() }) {
+                                        HStack(7) { Icon("library").size(15); Text("本地书架") }
+                                    }.classes("outline").expanded().id("local").disabled { waiting }
+                                    Button(action = { connect(true) }) {
+                                        HStack(7) { Icon("book-open").size(15); Text("试读书架") }
+                                    }.classes("outline").expanded().id("sample").disabled { waiting }
+                                }.fillWidth().fixed().css("margin-top:10px")
                             }
                         }.key("login-fields").fixed().fillWidth().css(if (compact) "max-width:400px" else "max-width:344px")
                     }.fixed().fillWidth().css("align-items:center;justify-content:center;min-height:100%")
@@ -667,6 +771,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         if (screen == "connect") {
             root.installMenus(appearance, "AwALegado", {}) {
                 group("书架") {
+                    item("本地书架", enabled = !storageBusy && busy.isEmpty()) { localShelf() }
                     item(actionLabel, enabled = !storageBusy && busy.isEmpty()) { connect(false) }
                     item("打开试读书架", enabled = !storageBusy && busy.isEmpty()) { connect(true) }
                 }
@@ -688,7 +793,13 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                 group("书架") {
                     item("搜索图书", "Meta+F") { model.focus() }
                     item("刷新书架", "Meta+R", busy.isEmpty()) { refresh() }
-                    item(if (session?.IsSample == true) "连接服务器…" else "断开连接") { disconnect() }
+                    if (session?.IsLocal == true) {
+                        item("导入图书…", "Meta+O", busy.isEmpty()) { importBook() }
+                        item("返回") { disconnect() }
+                    } else {
+                        item("本地书架") { localShelf() }
+                        item(if (session?.IsSample == true) "连接服务器…" else "断开连接") { disconnect() }
+                    }
                 }
             }
         }
@@ -707,6 +818,6 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         else if (screen == "website") website(checkNotNull(siteView))
         else if (screen == "reading") node(checkNotNull(reader))
         else library(appearance, model, checkNotNull(session), shelf, busy, message,
-            { refresh() }, { cancel() }, { disconnect() }, { open(it) })
+            { refresh() }, { cancel() }, { disconnect() }, { open(it) }, { localShelf() }, { importBook() }, { removeLocal(it) })
     }
 }

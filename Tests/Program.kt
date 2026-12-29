@@ -138,6 +138,7 @@ fun main() {
         accounts()
         logins()
         writes()
+        notebooks()
         "done"
     }.GetAwaiter().GetResult()
 }

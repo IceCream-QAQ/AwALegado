@@ -23,7 +23,10 @@ class IosHost {
             settings.Buttons = IosVolumeButtons()
             val dir = NSFileManager.DefaultManager.GetUrls(NSSearchPathDirectory.ApplicationSupportDirectory,
                 NSSearchPathDomain.User).firstOrNull()?.Path
-            if (dir != null) settings.Store = JsonFilePreferencesStore(Path.Combine(dir, "reader.json"))
+            if (dir != null) {
+                settings.Store = JsonFilePreferencesStore(Path.Combine(dir, "reader.json"))
+                home.LibraryStorage = Legado.NativeStorage(Path.Combine(dir, "AwALegado"))
+            }
             (context.Platform as? IosPlatform)?.CurrentWindow?.View?.let { attachBackGesture(it, home) }
             home
         }

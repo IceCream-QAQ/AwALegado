@@ -52,7 +52,7 @@ def deb(usr, dest, temp, arch, el, version, release):
         "Section: utils\nPriority: optional\n"
         "Maintainer: IceCream-QAQ <IceCream-QAQ@users.noreply.github.com>\n"
         "Homepage: https://github.com/IceCream-QAQ/AwALegado\n"
-        f"Depends: libc6 (>= {FLOORS[el]}), ca-certificates, openssl, icu-devtools, libfontconfig1, libx11-6\n"
+        f"Depends: libc6 (>= {FLOORS[el]}), ca-certificates, openssl, icu-devtools, libfontconfig1, libx11-6, libsqlite3-0\n"
         "Recommends: fonts-noto-cjk, libsecret-1-0\n"
         "Suggests: libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37\n"
         "Description: Native desktop reader for Legado Web\n", encoding="utf-8")

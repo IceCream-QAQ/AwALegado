@@ -21,7 +21,7 @@ git archive HEAD | docker run --rm -i --platform "linux/$arch" -v "$out:/package
     "$sdk" sh -ec '
         tar -xf -
         apk add --no-cache bash binutils curl python3 openjdk21-jdk squashfs-tools \
-            icu-libs icu-data-full tzdata font-noto-cjk fontconfig xvfb-run \
+            icu-libs icu-data-full sqlite-libs tzdata font-noto-cjk fontconfig xvfb-run \
             libx11 libxext libxi libxcursor libxrandr libxfixes libxrender libxkbcommon \
             mesa-dri-gallium mesa-egl mesa-gles
         export JAVA_HOME=/usr/lib/jvm/java-21-openjdk

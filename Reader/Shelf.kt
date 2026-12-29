@@ -15,6 +15,8 @@ internal class ShelfModel(val viewport: Viewport) {
     var byName by state(false)
     var page by state(0)
     var category by state(0)
+    var managing by state(false)
+    var removing by state(0L)
     private var pinned by state(true)
     private var drawer by state(false)
     val compact get() = viewport.compact
@@ -30,6 +32,8 @@ internal class ShelfModel(val viewport: Viewport) {
         else -> "全部图书"
     }
     fun reset() {
+        managing = false
+        removing = 0
         query = ""
         page = 0
     }
@@ -46,6 +50,8 @@ internal class ShelfModel(val viewport: Viewport) {
     }
     fun navigateBack(): Boolean {
         when {
+            removing != 0L -> removing = 0
+            managing -> managing = false
             query.isNotEmpty() || searchField.Current?.IsFocused == true -> {
                 if (query.isNotEmpty()) reset()
                 searchField.Current?.Blur()
@@ -116,11 +122,11 @@ private fun UiScope.libraryAccount(m: ShelfModel, appearance: Appearance, connec
     }.fixed().css("padding:13px 8px")
     VStack(8) {
         HStack(9) {
-            Icon(if (connection.IsSample) "book-open" else "server").size(15)
+            Icon(if (connection.IsSample || connection.IsLocal) "book-open" else "server").size(15)
             Text(if (connection.IsSample) "试读模式" else connection.Label).single().expanded()
         }.classes("secondary").padding(horizontal=5)
         command(if (connection.IsSample) "plug" else "log-out",
-            if (connection.IsSample) "连接服务器" else "断开连接", logout)
+            if (connection.IsLocal) "退出本地书架" else if (connection.IsSample) "连接服务器" else "断开连接", logout)
             .id("leave").classes("outline").height(if (m.compact) 48 else 32).fillWidth()
     }.fixed().css("padding:16px 5px 17px;border-top:1px solid var(--line)")
 }
@@ -164,14 +170,19 @@ private fun UiScope.search(m: ShelfModel, separate: Boolean) {
         .css(if (separate) "margin:4px 16px 0" else if (m.viewport.width < 950) "width:175px" else "width:215px")
 }
 
-private fun UiScope.libraryToolbar(m: ShelfModel, connection: Session, reload: () -> Unit) {
+private fun UiScope.libraryToolbar(m: ShelfModel, connection: Session, reload: () -> Unit,
+                                   local: () -> Unit, importBook: () -> Unit) {
     val separate = m.available < 530
     HStack(if (m.compact) 4 else 9) {
         symbol(if (m.overlay) "menu" else "panel-left", if (m.sidebar) "隐藏侧栏" else "显示侧栏") { m.sidebar = !m.sidebar }
             .id("toggle-sidebar").pressed(m.sidebar)
-        Text(m.title).classes("titlebar")
+        Text(if (connection.IsLocal && m.category == 0) "本地书架" else m.title).classes("titlebar").single()
         Spacer()
-        if (!connection.IsSample) symbol("refresh-cw", "刷新书架", reload).id("refresh")
+        if (connection.IsLocal) command("plus", "导入", importBook).id("import-book")
+        else {
+            symbol("library", "本地书架", local).id("local")
+            if (!connection.IsSample) symbol("refresh-cw", "刷新书架", reload).id("refresh")
+        }
         if (!separate) search(m, false)
         HStack(2) {
             Button(action = { m.listing = false }) { Icon("layout-grid").size(15) }
@@ -252,7 +263,8 @@ private fun UiScope.row(book: Book, compact: Boolean, open: (Book) -> Unit) {
 
 internal fun UiScope.library(
     appearance: Appearance, m: ShelfModel, connection: Session, books: Array<Book>, busy: String, error: String,
-    reload: () -> Unit, cancel: () -> Unit, logout: () -> Unit, open: (Book) -> Unit
+    reload: () -> Unit, cancel: () -> Unit, logout: () -> Unit, open: (Book) -> Unit,
+    local: () -> Unit, importBook: () -> Unit, remove: (Book) -> Unit
 ) {
     val query = m.query.trim()
     val recent = Book.Order(books, false)
@@ -280,7 +292,7 @@ internal fun UiScope.library(
         if (!m.overlay && m.sidebar) librarySidebar(m, appearance, connection, recent, logout, open)
         VStack {
             VStack {
-                libraryToolbar(m, connection, reload)
+                libraryToolbar(m, connection, reload, local, importBook)
                 if (busy.isNotEmpty() || error.isNotEmpty()) HStack(10) {
                     Icon(if (busy.isNotEmpty()) "clock" else "circle-alert").size(15)
                     Text(busy.ifEmpty { error }).single().expanded().id("notice")
@@ -288,7 +300,7 @@ internal fun UiScope.library(
                 }.fixed().padding(horizontal=if (compact) 12 else 22).height(if (compact) 48 else 40).classes("notice")
                 ScrollView {
                     VStack {
-                        if (query.isEmpty() && index == 0 && m.category == 0) {
+                        if (query.isEmpty() && index == 0 && m.category == 0 && !m.managing) {
                             val pick = recent.firstOrNull { it.IsText && it.Started } ?: recent.firstOrNull { it.IsText }
                             if (pick != null) {
                                 featured(pick, connection.IsSample, m, open)
@@ -299,7 +311,11 @@ internal fun UiScope.library(
                             Text(if (query.isEmpty()) "我的书架" else "搜索结果").classes("heading").id("shelf")
                             Text("$count 本").classes("hint")
                             Spacer()
-                            command(if (m.byName) "arrow-down-a-z" else "arrow-down-wide-narrow",
+                            if (connection.IsLocal && books.isNotEmpty()) Button(if (m.managing) "完成" else "管理") {
+                                m.managing = !m.managing
+                                m.removing = 0
+                            }.classes("link").id("manage-local")
+                            if (!m.managing) command(if (m.byName) "arrow-down-a-z" else "arrow-down-wide-narrow",
                                 if (m.byName) "按书名" else "最近阅读") { m.byName = !m.byName; m.page = 0 }
                                 .id("sort").accessibilityLabel(if (m.byName) "改按最近阅读排序" else "改按书名排序")
                         }.fixed().css("margin-bottom:9px")
@@ -315,12 +331,25 @@ internal fun UiScope.library(
                                 when {
                                     query.isNotEmpty() -> Button("清除搜索") { m.reset() }.classes("outline").id("reset")
                                     m.category != 0 -> Button("查看全部图书") { m.choose(0) }.classes("outline")
+                                    connection.IsLocal -> {
+                                        Text("支持 TXT、EPUB 和 Markdown，保存在本机。").classes("note")
+                                        command("plus", "导入图书", importBook).classes("primary").id("import-first")
+                                    }
                                     else -> {
                                         Text("在 Legado Web 上添加书籍后，刷新这里的书架。").classes("note")
                                         command("refresh-cw", "刷新书架", reload)
                                     }
                                 }
                             }.css("align-items:center;margin-top:95px")
+                        } else if (m.managing && connection.IsLocal) {
+                            Text("仅移除本机副本和阅读进度，保留笔记与书签。").classes("note").fixed()
+                            for (book in visible) HStack(7) {
+                                Text(book.Name).single().expanded()
+                                if (m.removing == book.Id) {
+                                    Button("取消") { m.removing = 0 }.classes("command")
+                                    Button("确认移除") { remove(book) }.classes("outline").id("confirm-remove")
+                                } else symbol("trash-2", "移除《${book.Name}》") { m.removing = book.Id }
+                            }.key(book.Id).fillWidth().fixed().css("padding:8px 0;border-bottom:1px solid var(--line)")
                         } else if (m.listing) {
                             VStack(spacing=2) { for (book in visible) row(book, compact, open) }.fixed()
                         } else {

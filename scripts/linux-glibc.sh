@@ -33,7 +33,7 @@ git archive HEAD | docker run --rm -i --platform "linux/$platform" -w /build \
         python=python3
         if [[ "$1" == 8 ]]; then python=python3.11; fi
         dnf -y --setopt=install_weak_deps=False install "$python" tar gzip diffutils binutils clang gcc-c++ \
-            zlib-devel rpm-build squashfs-tools libicu openssl-libs krb5-libs tzdata fontconfig </dev/null
+            zlib-devel rpm-build squashfs-tools libicu sqlite-libs openssl-libs krb5-libs tzdata fontconfig </dev/null
         tar -xf -
         getconf GNU_LIBC_VERSION
         dotnet --version

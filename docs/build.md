@@ -84,6 +84,8 @@ Release 只包含 `-release.apk`。安装前可用 `apksigner verify --verbose -
 
 ## Linux 运行环境
 
+本地书架和笔记使用系统 SQLite 3。DEB 和 RPM 分别声明 `libsqlite3-0` 和 `sqlite-libs` 依赖。AppImage 需要系统提供 `libsqlite3.so.0`，Alpine 可安装 `sqlite-libs`。
+
 文件名统一为 `AwALegado-linux-<架构>-<libc>.<格式>`。运行 `uname -m`，输出 `x86_64` 时选 `amd64`，输出 `aarch64` 时选 `aarch64`。RPM 内部架构按惯例使用 `x86_64` 和 `aarch64`，DEB 使用 `amd64` 和 `arm64`。
 
 | 文件标签 | 构建环境 | AppImage | RPM | DEB |

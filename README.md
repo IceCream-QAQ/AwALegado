@@ -1,6 +1,15 @@
 # AwALegado
 
-用 Kotlin 和 [kAwA](https://github.com/IceCream-QAQ/kAwA) 写的文字阅读器。界面通过 [DotKt](https://github.com/tmyt/dotkt) 编译，连接 [kukume/legado-web](https://github.com/kukume/legado-web) 的账号接口或 OpenAPI v1。桌面和移动端共用 Reader，使用 .NET NativeAOT 发布。
+用 Kotlin 和 [kAwA](https://github.com/IceCream-QAQ/kAwA) 写的文字阅读器。可以离线导入图书，也可以连接 [kukume/legado-web](https://github.com/kukume/legado-web) 的账号接口或 OpenAPI v1。桌面和移动端共用 Reader，使用 [DotKt](https://github.com/tmyt/dotkt) 编译并通过 .NET NativeAOT 发布。
+
+## 本地书架
+
+登录页点「本地书架」即可离线使用。已连接 Legado Web 时，点书架工具栏的书本图标切到本地，退出本地书架可回到原来的连接。
+
+- 点「导入」，用系统文件选择器打开 TXT、EPUB 或 Markdown。导入后保留应用内副本，原文件可以移走。本地书籍和进度不上传到 Legado Web。
+- TXT 支持 UTF-8、带字节顺序标记的 UTF-16，以及按 GB18030 回退解码。按常见章节标题分章。Markdown 按纯文本显示，并识别标题。无标题或超长的章节会分段加载。
+- EPUB 按书中指定的阅读顺序提取文字，读取书名和作者。适用于未加密的文字书，不还原原书的 CSS、插图和固定版式。
+- 相同文件改名后再次导入会保留原书和阅读位置。点「管理」可移除应用内副本和进度。
 
 ## 下载与构建
 

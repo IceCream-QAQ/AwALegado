@@ -20,6 +20,8 @@ class Session internal constructor(
         this(if (sample) Samples() else WebLibrary(address, key), dispatch)
 
     companion object {
+        fun Local(storage: ReaderStorage, dispatch: (Action) -> Unit) =
+            Session(LocalLibrary(storage), "本地书架", dispatch)
         val Artwork = Resources.Read("Paper.png")
 
         fun Explain(ex: Exception): String = when (ex) {
@@ -32,6 +34,7 @@ class Session internal constructor(
     }
 
     val IsSample = library is Samples
+    val IsLocal = library is LocalLibrary
     val IsAccount = library is AccountLibrary
     private val request = RequestSlot(dispatch)
     private var saves = ProgressWriter(library)
@@ -44,6 +47,20 @@ class Session internal constructor(
 
     fun Shelf(done: (Array<Book>) -> Unit, error: (String) -> Unit) =
         request.run({ library.Shelf(it) }, done, error)
+
+    fun Import(load: suspend (LocalLibrary, CancellationToken) -> Book?, done: (Book?) -> Unit, error: (String) -> Unit) {
+        val local = library as? LocalLibrary ?: return
+        request.run({ ct ->
+            try { load(local, ct) }
+            catch (ex: ReaderError) { throw ex }
+            catch (_: Exception) { throw ReaderError("无法导入，请检查文件格式、访问权限及剩余空间。") }
+        }, done, error)
+    }
+
+    fun RemoveLocal(id: Long, done: () -> Unit, error: (String) -> Unit) {
+        val local = library as? LocalLibrary ?: return
+        request.run({ local.Remove(id); true }, { done() }, error)
+    }
 
     fun Open(id: Long, done: (Detail, Page) -> Unit, error: (String) -> Unit) {
         request.run({ ct ->

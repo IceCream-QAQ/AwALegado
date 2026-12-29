@@ -524,6 +524,20 @@ private fun preview(args: Array<String>) {
             window.TypeKey(PhysicalKey.Enter)
             pump()
         } else {
+            click("local")
+            waitFor("import-first")
+            for (i in 0..100) { if (find("notice") == null) break; pump() }
+            val picker = platform.HeadlessStorageProvider
+            picker.EnqueueOpenFile(picker.CreateFile("山水集.txt", "第一章 湖心\n窗前的湖面泛起点点涟漪。\n石桥的另一端，灯火明灭。\n第二章 晚风\n渡口无人。"))
+            click("import-first")
+            waitFor("continue")
+            saveFrame(host, "$prefix-local.png")
+            click("continue")
+            waitFor("article")
+            click("back")
+            waitFor("shelf")
+            systemBack()
+            waitFor("connect")
             click("sample")
         }
         waitFor("shelf")

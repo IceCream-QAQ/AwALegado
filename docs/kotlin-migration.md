@@ -26,7 +26,7 @@
 
 模型独立为 Kotlin 程序集，依赖方向为 `Core → Wire → Models`。Roslyn 读取已编译的模型元数据并生成序列化实现，Kotlin 客户端再使用这些实现。这样不需要复制一套 C# DTO，也没有循环引用。`Reader` 引用 `Core`、`Paging` 和 `Verification`。移动平台库各自引用 `Reader`，避免桌面构建要求 Android 或 Apple 工作负载。
 
-## 四个 C# 文件逐项决策
+## 迁移时保留的四个 C# 文件
 
 | 文件 | 行数 | 保留的接口 | 主要原因 |
 | --- | ---: | --- | --- |
@@ -87,6 +87,14 @@ Kotlin 要求注解参数为编译期常量。DotKt 可以在方法中对导入�
 3. `Wire.OpenResource` 通过 `typeof(Wire).Assembly` 定位资源。`Paper.png`、`Samples.txt`、Cap 的脚本和 WASM、许可证由该工程嵌入。资源读取和流的释放在 [Core/Resources.kt](../Core/Resources.kt)。本机实验中，DotKt 项目里显式声明的普通 `EmbeddedResource` 未出现在程序集清单中。
 
 **退出条件**　资源可在 DotKt 项目稳定嵌入并由原生包读取后，先移走资源入口。JSON 与正则两项分别需要可供 DotKt 使用的源生成方案，或通过协议兼容、超时和 NativeAOT 测试的替代实现。无需为了移除少量声明而引入动态反射。
+
+### 本地图书和笔记功能新增的原生声明
+
+[Sqlite.cs](../Wire/Sqlite.cs) 是迁移后增加的第五个 C# 文件。它声明 SQLite 的打开、超时、预编译、参数绑定、执行、读取和释放方法，并为 Windows 和 Linux 选择系统库。用 `LibraryImport` 的原因是需要在构建阶段生成 UTF-8 字符串封送与原生调用代码，让 NativeAOT 继续使用各系统自带的 SQLite，Windows 仍能发布单个 EXE。`AllowUnsafeBlocks` 供源生成器生成的封送代码使用。
+
+Kotlin 没有 C# 的 `partial` 方法语法，DotKt 0.9.37 的 Kotlin 编译阶段也不执行 Roslyn 的 `LibraryImportGenerator`。这是所选互操作方式的边界，不能据此断言 Kotlin 无法调用 SQLite。SQL、连接生命周期、数据模型、序列化调度、文件解析、合并与重试均在 Kotlin 中。Android 直接通过 [AndroidLibraryStorage.kt](../Mobile/Android/Runtime/AndroidLibraryStorage.kt) 使用平台的 SQLiteDatabase。新增的 JSON 类型继续在 [Bindings.cs](../Wire/Bindings.cs) 注册，模型仍然只在 Kotlin 中定义。
+
+**退出条件**　若 DotKt 提供等效的 AOT 原生声明与 UTF-8 封送，或有兼容各目标平台且不改变单文件交付的 Kotlin 绑定，可以替换这组声明。替换时需要验证 Windows 系统 SQLite、Linux glibc 与 musl、Apple 平台的原生链接，以及临时数据库的中文和表情往返。
 
 ## Kotlin 语言、DotKt 和平台 SDK 各自的约束
 

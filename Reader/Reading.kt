@@ -285,11 +285,12 @@ internal class Reading(
         showPosition()
         val stamp = ++sequence
         saveError = ""
-        saveLabel = "同步中"
+        saveLabel = if (session.IsLocal) "保存中" else "同步中"
         session.Save(book, page, position, now) { failure ->
             if (stamp == sequence && IsMounted) {
                 saveError = failure
-                saveLabel = if (failure.isEmpty()) "已同步" else "同步失败"
+                saveLabel = if (session.IsLocal) (if (failure.isEmpty()) "已保存" else "保存失败")
+                    else if (failure.isEmpty()) "已同步" else "同步失败"
             }
         }
     }
@@ -703,10 +704,10 @@ internal class Reading(
             if (leaving) Text("正在保存阅读进度").id("reader-status")
             else {
                 VStack(1) {
-                    Text("进度未同步").bold().single()
+                    Text(if (session.IsLocal) "进度未保存" else "进度未同步").bold().single()
                     Text(saveError).classes("hint").single()
                 }.expanded().css("min-width:0").id("reader-status").configureElement { it.Role = Role.Alert }
-                Button(if (narrow) "重试" else "重试同步") { record(pos, true) }
+                Button(if (narrow || session.IsLocal) "重试" else "重试同步") { record(pos, true) }
                     .classes("command").id("retry-sync").accessibilityLabel("重试同步")
                 Button("直接返回") { back(book) }.classes("quiet command").id("leave-unsynced")
                 symbol("x", "关闭同步提示") { saveError = "" }.id("dismiss-sync")
@@ -716,13 +717,15 @@ internal class Reading(
     }
 
     private fun UiScope.footer() {
+        val caption = if (session.IsSample) "试读模式" else if (session.IsLocal)
+            saveLabel.ifBlank { "本地阅读" } else saveLabel.ifBlank { "已连接" }
         if (compact) {
             HStack(4) {
                 symbol("chevron-left", "上一章") { go(page.Previous) }.id("prev").disabled { page.Previous < 0 || loading }
                 VStack {
                     Text { positionLabel }.fillWidth().single().classes("secondary").id("position")
                         .css("text-align:center;font-size:14px")
-                    Text { if (session.IsSample) "试读模式" else saveLabel.ifBlank { "已连接" } }
+                    Text(caption)
                         .classes("hint").id("sync")
                 }.expanded().css("align-items:center;min-width:0")
                 symbol("chevron-right", "下一章") { go(page.Next) }.id("next").disabled { page.Next < 0 || loading }
@@ -736,8 +739,8 @@ internal class Reading(
             Text { positionLabel }.classes("secondary").id("position")
             divider()
             HStack(5) {
-                Icon(if (session.IsSample) "book" else "cloud").size(14)
-                Text { if (session.IsSample) "试读模式" else saveLabel.ifBlank { "已连接" } }.id("sync")
+                Icon(if (session.IsSample || session.IsLocal) "book" else "cloud").size(14)
+                Text(caption).id("sync")
             }.classes("hint")
             Spacer()
             Button(action = { go(page.Next) }) {
