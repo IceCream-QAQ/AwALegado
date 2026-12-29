@@ -35,6 +35,13 @@ class Session internal constructor(
 
     val IsSample = library is Samples
     val IsLocal = library is LocalLibrary
+    var Notes: NotebookSync? = null
+        private set
+    fun Attach(storage: ReaderStorage) {
+        Notes?.Close()
+        Notes = NotebookSync((library as? IAnnotatedLibrary)?.Marks, storage,
+            if (IsSample) "samples" else "local", dispatch)
+    }
     val IsAccount = library is AccountLibrary
     private val request = RequestSlot(dispatch)
     private var saves = ProgressWriter(library)
@@ -46,7 +53,7 @@ class Session internal constructor(
     fun Cancel() = request.cancel()
 
     fun Shelf(done: (Array<Book>) -> Unit, error: (String) -> Unit) =
-        request.run({ library.Shelf(it) }, done, error)
+        request.run({ library.Shelf(it) }, { Notes?.Shelf(it); done(it) }, error)
 
     fun Import(load: suspend (LocalLibrary, CancellationToken) -> Book?, done: (Book?) -> Unit, error: (String) -> Unit) {
         val local = library as? LocalLibrary ?: return
@@ -98,6 +105,7 @@ class Session internal constructor(
     fun Dispose() {
         if (closed) return
         closed = true
+        Notes?.Close()
         request.close()
         saves.Flush().Wait(TimeSpan.FromSeconds(2.0))
     }

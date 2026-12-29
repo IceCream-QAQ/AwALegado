@@ -10,7 +10,7 @@ class Challenge(val Origin: String, val Endpoint: String) {
     val Required get() = Endpoint.isNotEmpty()
 }
 
-class AccountLibrary(address: String, transport: HttpClient? = null) : ILibrary, IReviewSource {
+class AccountLibrary(address: String, transport: HttpClient? = null) : ILibrary, IReviewSource, IAnnotatedLibrary {
     companion object {
         const val Expired = "账号登录已过期，请重新登录。"
         fun Site(address: String) = Uri(WebLibrary.Normalize(address).AbsoluteUri.removeSuffix("openapi/v1/"))
@@ -24,6 +24,8 @@ class AccountLibrary(address: String, transport: HttpClient? = null) : ILibrary,
     private val api = Uri(Site(address), "api/")
     private val client = Transport(api, transport)
     private var token: String? = null
+    private var owner = 0L
+    override val Marks: IMarkSource get() = WebMarks(client, fingerprint(api.AbsoluteUri + "\naccount\n" + owner), Ticket)
     private var current: Detail? = null
     val Origin get() = api.GetLeftPart(UriPartial.Authority)
     var Account = ""
@@ -45,6 +47,7 @@ class AccountLibrary(address: String, transport: HttpClient? = null) : ILibrary,
 
     private fun accountName(user: Profile?): String {
         if (user == null || user.Username.isBlank() || user.Id <= 0) throw JsonException()
+        owner = user.Id
         return user.Username
     }
 

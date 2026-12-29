@@ -74,7 +74,8 @@ internal class Transport(private val root: Uri, transport: HttpClient?, private 
     }
 
     suspend fun <T : Any> send(path: String, type: JsonTypeInfo1<T>, ct: CancellationToken,
-                              ticket: String? = null, login: Credentials? = null, progress: Progress? = null): T {
+                              ticket: String? = null, login: Credentials? = null, progress: Progress? = null,
+                              body: HttpContent? = null, update: Boolean = false): T {
         val limit = CancellationTokenSource.CreateLinkedTokenSource(ct)
         try {
             limit.CancelAfter(TimeSpan.FromMinutes(3.0))
@@ -86,13 +87,14 @@ internal class Transport(private val root: Uri, transport: HttpClient?, private 
                 if (!root.IsBaseOf(endpoint)) throw ReaderError("服务地址无效。")
                 val method = when {
                     attempt > 0 -> HttpMethod.Get
-                    progress != null -> HttpMethod.Put
-                    login != null -> HttpMethod.Post
+                    progress != null || update -> HttpMethod.Put
+                    login != null || body != null -> HttpMethod.Post
                     else -> HttpMethod.Get
                 }
                 val req = HttpRequestMessage(method, endpoint)
                 try {
                     if (attempt == 0) {
+                        if (body != null) req.Content = body
                         if (login != null) req.Content = JsonContent.Create(login, Wire.Default.Credentials)
                         if (progress != null) req.Content = JsonContent.Create(progress, Wire.Default.Progress)
                     }
@@ -105,7 +107,7 @@ internal class Transport(private val root: Uri, transport: HttpClient?, private 
                     try {
                         val status = System.Convert.ToInt32(resp.StatusCode)
                         val text = resp.Content.ReadAsStringAsync(token).await()
-                        if (!resp.IsSuccessStatusCode) throw failure(status, text, ticket, login != null)
+                        if (!resp.IsSuccessStatusCode) throw failure(status, text, ticket, login != null).also { it.Status = status }
                         if (status != 202 || key != null) return decode(text, type)
                         if (ticket == null || attempt >= 12) throw ReaderError("服务器任务未完成，请稍后重试。")
                         val job = decode(text, Wire.Default.PendingJob).Pending
@@ -167,7 +169,7 @@ internal fun checkedDetail(id: Long, detail: Detail): Detail {
 
 internal fun Progress.bounded() = Progress(Index, Pos.coerceIn(0, 10000), Title)
 
-class WebLibrary(address: String, apiKey: String, transport: HttpClient? = null) : ILibrary {
+class WebLibrary(address: String, apiKey: String, transport: HttpClient? = null) : ILibrary, IAnnotatedLibrary {
     companion object {
         const val KeyRejected = "API Key 无效或已撤销，请在 Legado Web 的「我的」中重新创建。"
         fun Normalize(address: String): Uri {
@@ -179,12 +181,15 @@ class WebLibrary(address: String, apiKey: String, transport: HttpClient? = null)
 
     val Endpoint = Normalize(address)
     private val client: Transport
+    override val Marks: IMarkSource
 
     init {
         val key = apiKey.trim()
         if (!key.startsWith("lgd_") || key.length <= 4 || !printable(key))
             throw ReaderError("请输入在 Legado Web 中创建的 API Key（以 lgd_ 开头）。")
         client = Transport(Endpoint, transport, key)
+        // OpenAPI has no /me. Never assume two different keys belong to the same reader.
+        Marks = WebMarks(client, fingerprint(Endpoint.AbsoluteUri + "\nkey\n" + key), null)
     }
 
     override suspend fun Shelf(ct: CancellationToken) = checkedShelf(client.send("shelf", Wire.Default.BookArray, ct))

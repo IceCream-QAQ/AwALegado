@@ -10,6 +10,9 @@ namespace Legado;
 [JsonSerializable(typeof(Me)), JsonSerializable(typeof(ChapterContent)), JsonSerializable(typeof(Chapter[]))]
 [JsonSerializable(typeof(Book)), JsonSerializable(typeof(ReviewSummary)), JsonSerializable(typeof(ReviewPage))]
 [JsonSerializable(typeof(PendingJob))]
+[JsonSerializable(typeof(Notebook)), JsonSerializable(typeof(WebMark[])), JsonSerializable(typeof(WebMark))]
+[JsonSerializable(typeof(BookmarkBody)), JsonSerializable(typeof(HighlightBody)), JsonSerializable(typeof(DeleteMarks))]
+[JsonSerializable(typeof(BookmarkEdit)), JsonSerializable(typeof(HighlightEdit))]
 public partial class Wire : JsonSerializerContext
 {
     public static Stream OpenResource(string name) =>

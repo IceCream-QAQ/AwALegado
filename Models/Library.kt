@@ -4,7 +4,9 @@ import System.DateTimeOffset
 import System.StringComparer
 import System.Linq.Enumerable
 
-class ReaderError(message: String) : Exception(message)
+class ReaderError(message: String) : Exception(message) {
+    var Status = 0
+}
 
 // Public CLR properties are the wire contract consumed by the JSON source generator.
 // No record-style toString on objects carrying credentials.
