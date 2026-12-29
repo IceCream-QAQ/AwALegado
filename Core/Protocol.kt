@@ -169,7 +169,7 @@ internal fun checkedDetail(id: Long, detail: Detail): Detail {
 
 internal fun Progress.bounded() = Progress(Index, Pos.coerceIn(0, 10000), Title)
 
-class WebLibrary(address: String, apiKey: String, transport: HttpClient? = null) : ILibrary, IAnnotatedLibrary {
+class WebLibrary(address: String, apiKey: String, transport: HttpClient? = null) : ILibrary, IAnnotatedLibrary, IReviewSource {
     companion object {
         const val KeyRejected = "API Key 无效或已撤销，请在 Legado Web 的「我的」中重新创建。"
         fun Normalize(address: String): Uri {
@@ -193,6 +193,12 @@ class WebLibrary(address: String, apiKey: String, transport: HttpClient? = null)
     }
 
     override suspend fun Shelf(ct: CancellationToken) = checkedShelf(client.send("shelf", Wire.Default.BookArray, ct))
+
+    override suspend fun Summary(id: Long, index: Int, ct: CancellationToken) =
+        client.send("books/$id/review/$index/summary", Wire.Default.ReviewSummary, ct)
+
+    override suspend fun Comments(query: ReviewQuery, ct: CancellationToken) =
+        checkedReviews(client.send(query.Path(openApi = true), Wire.Default.ReviewPage, ct))
 
     override suspend fun Details(bookId: Long, ct: CancellationToken) =
         checkedDetail(bookId, client.send("books/$bookId", Wire.Default.Detail, ct))

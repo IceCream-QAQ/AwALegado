@@ -25,7 +25,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
     private var main by state(CommentList())
     private val threads = mutableMapOf<ReviewItem, CommentList>()
     private var expanded by state(emptyList<CommentList>())
-    val supported = book.HasReview && (session.IsAccount || session.IsSample)
+    val supported = book.HasReview && session.SupportsReviews
     val visible get() = para != 0
     val hasExpandedReplies get() = expanded.isNotEmpty()
     val ready get() = summary != null

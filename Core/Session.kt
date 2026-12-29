@@ -43,6 +43,7 @@ class Session internal constructor(
             if (IsSample) "samples" else "local", dispatch)
     }
     val IsAccount = library is AccountLibrary
+    val SupportsReviews = library is IReviewSource
     private val request = RequestSlot(dispatch)
     private var saves = ProgressWriter(library)
     private var closed = false

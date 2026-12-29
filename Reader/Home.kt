@@ -686,7 +686,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                             if (cap != null) verify(cap)
                             else {
                                 Text(if (webMode) "使用网页登录" else if (account) "登录 Legado Web" else "连接书架").classes("h1").configureElement { it.Role = Role.Heading }
-                                Text(if (account) "同步书架、阅读进度，查看段评与章评。" else "使用开放接口同步书架与进度，评论需账号登录。")
+                                Text(if (account) "同步书架、阅读进度，查看段评与章评。" else "使用开放接口同步书架与进度，查看书源评论。")
                                     .classes("note").css("margin-top:5px")
                                 credentials(waiting, sectionGap)
                                 HStack {

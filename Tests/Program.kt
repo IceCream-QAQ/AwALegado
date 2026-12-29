@@ -135,6 +135,7 @@ private suspend fun openApi() {
 fun main() {
     backgroundTask {
         openApi()
+        voices()
         accounts()
         logins()
         writes()

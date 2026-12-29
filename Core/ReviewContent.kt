@@ -17,6 +17,14 @@ private val dataHeader = Regex("""^data:image/(?:png|jpe?g|gif|webp|bmp);base64,
 
 internal const val maxImageBytes = 8 * 1024 * 1024
 
+internal fun inlineImage(raw: String): UByteArray {
+    val url = imageAddress(raw)
+    if (!url.startsWith("data:", true)) throw ReaderError("评论图片地址无效。")
+    val bytes = System.Convert.FromBase64String(url.substringAfter(','))
+    if (bytes.size > maxImageBytes) throw ReaderError("评论图片过大。")
+    return bytes
+}
+
 internal fun imageAddress(raw: String): String {
     val url = raw.trim()
     if (dataHeader.IsMatch(url)) return if (url.length <= maxImageBytes * 4 / 3 + 64) url else ""

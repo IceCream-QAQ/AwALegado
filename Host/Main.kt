@@ -776,7 +776,6 @@ private fun preview(args: Array<String>) {
             click("book-3")
             waitFor("article")
             if (jwt) checkReviews()
-            else check(find("comments") == null)
             click("back")
             waitFor("shelf")
         }

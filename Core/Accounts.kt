@@ -109,18 +109,10 @@ class AccountLibrary(address: String, transport: HttpClient? = null) : ILibrary,
         ct.ThrowIfCancellationRequested()
         val url = imageAddress(part.Url)
         if (id <= 0 || url.isEmpty()) throw ReaderError("评论图片地址无效。")
-        if (url.startsWith("data:", true)) {
-            val bytes = System.Convert.FromBase64String(url.substringAfter(','))
-            if (bytes.size > maxImageBytes) throw ReaderError("评论图片过大。")
-            return bytes
-        }
+        if (url.startsWith("data:", true)) return inlineImage(url)
         return client.image(id, url, part.Inline, Ticket, ct)
     }
 
-    override suspend fun Comments(query: ReviewQuery, ct: CancellationToken): ReviewPage {
-        val data = client.send(query.Path(), Wire.Default.ReviewPage, ct, Ticket)
-        val rows: Array<out ReviewItem?> = data.Items
-        if (rows.any { it == null }) throw JsonException()
-        return data
-    }
+    override suspend fun Comments(query: ReviewQuery, ct: CancellationToken) =
+        checkedReviews(client.send(query.Path(), Wire.Default.ReviewPage, ct, Ticket))
 }

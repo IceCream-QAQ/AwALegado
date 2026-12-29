@@ -7,12 +7,13 @@ import System.Uri
 
 data class ReviewQuery(val BookId: Long, val Index: Int, val Para: Int, val ParaData: String,
                        val Page: Int, val Cursor: String, val ReviewId: String) {
-    fun Path(): String {
+    fun Path(openApi: Boolean = false): String {
         if (BookId <= 0 || Index < 0 || Para == 0 || Para < -3 || Page <= 0)
             throw ReaderError("评论位置无效。")
         val reply = ReviewId.isNotEmpty()
         val endpoint = if (reply) "replies" else "detail"
-        var path = "shelf/$BookId/review/$Index/$endpoint?para=$Para&page=$Page"
+        val root = if (openApi) "books" else "shelf"
+        var path = "$root/$BookId/review/$Index/$endpoint?para=$Para&page=$Page"
         if (ParaData.isNotEmpty()) path += "&paraData=" + Uri.EscapeDataString(ParaData)
         if (reply) path += "&reviewId=" + Uri.EscapeDataString(ReviewId)
         else if (Cursor.isNotEmpty()) path += "&cursor=" + Uri.EscapeDataString(Cursor)
@@ -23,6 +24,12 @@ data class ReviewQuery(val BookId: Long, val Index: Int, val Para: Int, val Para
 interface IReviewSource {
     suspend fun Summary(id: Long, index: Int, ct: CancellationToken): ReviewSummary
     suspend fun Comments(query: ReviewQuery, ct: CancellationToken): ReviewPage
+}
+
+internal fun checkedReviews(data: ReviewPage): ReviewPage {
+    val items: Array<out ReviewItem?> = data.Items
+    if (items.any { it == null }) throw System.Text.Json.JsonException()
+    return data
 }
 
 // A separate feed per target. Inline replies may overlap the first results page.
@@ -89,9 +96,12 @@ class ChapterReviews internal constructor(private val source: IReviewSource, pag
     fun Image(part: ReviewPart, done: (UByteArray) -> Unit, fail: () -> Unit): () -> Unit {
         val slot = RequestSlot(dispatch)
         slot.run({
-            val account = source as? AccountLibrary ?: throw ReaderError("评论图片不可用。")
             imageLimit.WaitAsync(it).await()
-            try { account.ReviewImage(bookId, part, it) } finally { imageLimit.Release() }
+            try {
+                if (part.Url.startsWith("data:", true)) inlineImage(part.Url)
+                else (source as? AccountLibrary)?.ReviewImage(bookId, part, it)
+                    ?: throw ReaderError("评论图片不可用。")
+            } finally { imageLimit.Release() }
         }, { slot.close(); done(it) }, { slot.close(); fail() })
         return { slot.close() }
     }
