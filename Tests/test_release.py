@@ -82,6 +82,44 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Full history"):
             revision_version()
 
+    def test_planned_master_version_and_annotated_promotion(self):
+        commit = git("rev-parse", "HEAD")
+        git("tag", "-a", "v1.0.0-rc.2", "-m", "Candidate")
+        self.assertNotEqual(git("rev-parse", "v1.0.0-rc.2"), commit)
+        self.assertEqual(revision_version(planned=Version("0.9.9", "9")), Version("1.0.0-rc.2", "1"))
+        self.assertEqual(revision_version(planned=Version("1.0.0-rc.10", "9")), Version("1.0.0-rc.10", "1"))
+        self.assertEqual(revision_version(planned=Version("1.0.0", "9")), Version("1.0.0", "1"))
+        git("tag", "v1.0.0")
+        version = revision_version("v1.0.0", planned=Version("1.1.0", "9"))
+        self.assertEqual(version, Version("1.0.0", "1"))
+        notes = release.changelog("https://example.invalid/test", version, "0.9.9")
+        self.assertEqual(notes.splitlines()[0], f"<!-- awalegado build=1 commit={commit} -->")
+        self.assertIn("版本 1.0.0 · 构建号 1", notes)
+        self.assertIn("0.9.9", notes)
+
+    def test_release_uses_peeled_commit_and_only_distributable_packages(self):
+        sha = git("rev-parse", "HEAD")
+        git("tag", "-a", "v1.0.0", "-m", "Stable")
+        packages = Path("packages")
+        packages.mkdir()
+        for name in release.expected_files():
+            (packages / name).write_bytes(name.encode())
+        digest = hashlib.sha256((packages / sign_android.RELEASE_APK).read_bytes()).hexdigest()
+        with patch.object(sys, "argv", ["release.py", "packages", "notes.md"]), \
+                patch.dict(os.environ, GITHUB_REF_NAME="v1.0.0", GITHUB_SERVER_URL="https://github.com",
+                           GITHUB_REPOSITORY="owner/repo", AWALEGADO_VERSION="1.0.0", AWALEGADO_BUILD="1",
+                           AWALEGADO_COMMIT=sha, AWALEGADO_PACKAGE_VERSION="0.9.9",
+                           ANDROID_CERT_SHA256="ab" * 32, ANDROID_APK_SHA256=digest):
+            with patch.dict(os.environ, AWALEGADO_COMMIT=git("rev-parse", "v1.0.0")), self.assertRaisesRegex(ValueError, "commit"):
+                release.main()
+            release.main()
+        notes = Path("notes.md").read_text()
+        self.assertTrue(notes.startswith(f"<!-- awalegado build=1 commit={sha} -->\n"))
+        self.assertIn("0.9.9", notes)
+        published = {line.split("  ", 1)[1] for line in (packages / "SHA256SUMS").read_text().splitlines()}
+        self.assertEqual(published, release.expected_files())
+        self.assertNotIn(sign_android.DEBUG_APK, published)
+
 
 class SigningTests(unittest.TestCase):
     def test_only_the_expected_release_certificate_is_accepted(self):

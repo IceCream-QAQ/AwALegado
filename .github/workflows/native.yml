@@ -28,6 +28,7 @@ jobs:
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       build: ${{ steps.resolve.outputs.build }}
+      commit: ${{ steps.resolve.outputs.commit }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -47,6 +48,7 @@ jobs:
     env:
       AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
       AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
+      AWALEGADO_COMMIT: ${{ needs.version.outputs.commit }}
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +101,7 @@ jobs:
     env:
       AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
       AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
+      AWALEGADO_COMMIT: ${{ needs.version.outputs.commit }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -189,6 +192,7 @@ jobs:
     env:
       AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
       AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
+      AWALEGADO_COMMIT: ${{ needs.version.outputs.commit }}
       FILE: artifacts/packages/linux-${{ matrix.arch }}-${{ matrix.libc }}/AwALegado-linux-${{ matrix.arch }}-${{ matrix.libc }}
     steps:
       - uses: actions/checkout@v6
@@ -298,6 +302,7 @@ jobs:
         env:
           AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
           AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
+          AWALEGADO_COMMIT: ${{ needs.version.outputs.commit }}
           ANDROID_CERT_SHA256: ${{ needs.sign-android.outputs.certificate }}
           ANDROID_APK_SHA256: ${{ needs.sign-android.outputs.apk_sha256 }}
         run: python3 scripts/release.py "$RUNNER_TEMP/packages" "$RUNNER_TEMP/notes.md"

@@ -27,6 +27,11 @@ class Version:
         return self.name.partition("-")[0]
 
     @property
+    def precedence(self):
+        channel, _, serial = self.name.partition("-")[2].partition(".")
+        return (*map(int, self.numeric.split(".")), {"beta": 0, "rc": 1, "": 2}[channel], int(serial or 0))
+
+    @property
     def linux(self):
         # Both RPM and dpkg sort '~rc.1' before the corresponding final version.
         return self.name.replace("-", "~")
@@ -70,7 +75,7 @@ def nearest_tag(skip_head):
     return next((tags[oid] for oid in history[1 if skip_head else 0:] if oid in tags), None)
 
 
-def revision_version(tag=None):
+def revision_version(tag=None, *, planned=None):
     if git("rev-parse", "--is-shallow-repository") != "false":
         raise ValueError("Full history required for versioning (fetch-depth: 0)")
     if tag is not None:
@@ -80,10 +85,15 @@ def revision_version(tag=None):
             raise ValueError("Release tag does not point at the checked-out commit")
     else:
         tag = nearest_tag(skip_head=False)
+        if planned and (not tag or planned.precedence > Version(tag[1:], "1").precedence):
+            tag = "v" + planned.name
     return Version(tag[1:] if tag else local_version().name, git("rev-list", "--count", "HEAD"))
 
 
 if __name__ == "__main__":
-    version = revision_version(os.environ["GITHUB_REF_NAME"] if os.getenv("GITHUB_REF_TYPE") == "tag" else None)
+    tag = os.environ["GITHUB_REF_NAME"] if os.getenv("GITHUB_REF_TYPE") == "tag" else None
+    planned = local_version() if os.getenv("GITHUB_REF") == "refs/heads/master" else None
+    version = revision_version(tag, planned=planned)
     print(f"version={version.name}")
     print(f"build={version.build}")
+    print(f"commit={git('rev-parse', 'HEAD^{commit}')}")

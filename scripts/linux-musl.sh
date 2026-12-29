@@ -16,7 +16,7 @@ out="$(cd "$out" && pwd)"
 
 # A fresh tree prevents reuse of glibc build outputs or host NuGet caches.
 git archive HEAD | docker run --rm -i --platform "linux/$arch" -v "$out:/packages" -w /build \
-    -e AWALEGADO_VERSION -e AWALEGADO_BUILD \
+    -e AWALEGADO_VERSION -e AWALEGADO_BUILD -e AWALEGADO_COMMIT \
     -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=0 \
     "$sdk" sh -ec '
         tar -xf -
