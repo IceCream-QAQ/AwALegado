@@ -19,6 +19,14 @@
 
 共用工具准备成功后，即使 macOS 的打包或上传失败，未取消的任务仍会尝试构建 iOS。任一平台失败都会阻止 Android 正式签名和版本发布，已成功上传的文件仍可下载。重跑这个任务会重新构建两个平台。
 
+### Apple 运行器排队超时
+
+`NativeAOT packages` 整轮结束后，独立的 [Retry Apple runner allocation](../.github/workflows/retry-apple.yml) 工作流会在 Linux 上检查失败原因。仅当 Apple 是唯一未成功且未跳过的任务、没有获配运行器、一个步骤都未执行，且 GitHub 明确报告未能分配托管运行器时，才会请求[重跑指定任务和依赖它的后续任务](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run)。已成功的 Windows、Linux 和 Android 打包任务不重跑。仅有容量提醒不触发重试。
+
+每个原始运行最多尝试 5 次（首次加 4 次重试，手动重跑也计数）。手动取消整轮运行、已进入编译或测试、其他平台失败、分支或标签已移动以及已有新尝试时均跳过。到达上限后可以在原构建页面手动重跑。重试脚本默认只读，工作流显式传入 `--apply` 才会提交重跑请求。
+
+该工作流需要先进入默认分支，仅读取本仓库 `master` 和版本标签的推送或手动构建。它从默认分支加载脚本，使用任务级 `actions: write`、`checks: read` 和 `contents: read` 权限，无需额外配置个人令牌。
+
 ## 标签发版
 
 标签决定 GitHub Release 的名称和发布渠道。安装包保留编译时的版本名。工作流把版本名、构建号和完整提交 SHA 逐行写入应用的嵌入资源 `ReaderVersion.txt`。在开发机上直接构建时，版本名和构建号默认取自 `Directory.Build.props`，提交 SHA 可通过环境变量 `AWALEGADO_COMMIT` 提供。
@@ -51,7 +59,7 @@ git push origin v0.6.0
 
 以 `v0.6.0-rc.1` 和第 28 个提交为例，Android 版本为 `0.6.0-rc.1`，构建号为 `28`。Apple 平台使用纯数字版本 `0.6.0` 和构建号 `28`。Windows 文件版本为 `0.6.0.28`。RPM 和 DEB 使用 `0.6.0~rc.1-28`，让预发布版排在同版本的正式版之前。RPM 还会附加 EL 主版本。为适配 Windows 四段文件版本，当前构建号上限为 65535。
 
-本地运行 `python3 -m unittest discover -s Tests -p 'test_release.py' -v` 可在临时仓库中验证发版规则。直接调用打包脚本时默认沿用 `Directory.Build.props`，也可同时设置 `AWALEGADO_VERSION`（去掉 `v`）和 `AWALEGADO_BUILD`，复现指定版本。
+本地运行 `python3 -m unittest discover -s Tests -p 'test_*.py' -v` 可验证发版和运行器重试规则。直接调用打包脚本时默认沿用 `Directory.Build.props`，也可同时设置 `AWALEGADO_VERSION`（去掉 `v`）和 `AWALEGADO_BUILD`，复现指定版本。
 
 ## Android 发布签名
 

@@ -44,8 +44,8 @@ jobs:
       - name: Resolve version and build number
         id: resolve
         run: python3 scripts/versioning.py >> "$GITHUB_OUTPUT"
-      - name: Test release tooling
-        run: python3 -m unittest discover -s Tests -p 'test_release.py' -v
+      - name: Test release and runner retry tooling
+        run: python3 -m unittest discover -s Tests -p 'test_*.py' -v
       - name: Record master build or find reusable packages for a new tag
         id: reuse
         if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || (github.ref_type == 'tag' && github.event.created))

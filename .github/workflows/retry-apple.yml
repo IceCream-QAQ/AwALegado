@@ -1,0 +1,37 @@
+name: Retry Apple runner allocation
+
+on:
+  workflow_run:
+    workflows: ['NativeAOT packages']
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: retry-apple-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.path == '.github/workflows/native.yml' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      # workflow_run has write access. Only execute the default branch's script.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Retry only an unallocated Apple job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/retry_apple.py --apply
