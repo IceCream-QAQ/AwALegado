@@ -17,7 +17,7 @@
       "awalegado.core": {
         "type": "Project",
         "dependencies": {
-          "AwALegado.Wire": "[0.5.2, )",
+          "AwALegado.Wire": "[0.7.0, )",
           "DotKt.Stdlib": "[0.9.37, )"
         }
       },
@@ -30,7 +30,7 @@
       "awalegado.wire": {
         "type": "Project",
         "dependencies": {
-          "AwALegado.Models": "[0.5.2, )"
+          "AwALegado.Models": "[0.7.0, )"
         }
       }
     },

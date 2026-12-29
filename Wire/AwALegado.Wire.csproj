@@ -7,6 +7,15 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
+  <!-- Keep the original release version (including beta/rc) available to
+       NativeAOT without assembly reflection or an external version file. -->
+  <Target Name="WriteReaderVersion" BeforeTargets="PrepareForBuild">
+    <WriteLinesToFile File="$(IntermediateOutputPath)ReaderVersion.txt" Lines="$(Version)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)ReaderVersion.txt" LogicalName="ReaderVersion.txt" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <ProjectReference Include="../Models/AwALegado.Models.csproj" />
     <EmbeddedResource Include="../Verification/vendor/*" LogicalName="%(Filename)%(Extension)" />

@@ -17,6 +17,8 @@
 
 ## 标签发版
 
+`scripts/build.py` 把版本名传入 MSBuild 的 `Version` 属性，Wire 在构建时将它写入嵌入资源 `ReaderVersion.txt`。更新检查从资源读取当前版本，保留 beta 和 rc 后缀。同一数字版本的正式版优先于预发布版，较旧的正式版不会触发降级。开发机直接构建时使用 `Directory.Build.props` 的默认值。
+
 首次发版前先配置 [Android 发布签名](#android-发布签名)。将需要发布的提交推送到 `master` 后，在该提交上创建并推送一个新标签。以下以正式版 `v0.6.0` 为例。
 
 ```sh

@@ -140,6 +140,7 @@ fun main() {
         logins()
         writes()
         notebooks()
+        updates()
         "done"
     }.GetAwaiter().GetResult()
 }

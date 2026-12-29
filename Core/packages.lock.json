@@ -23,7 +23,7 @@
       "awalegado.wire": {
         "type": "Project",
         "dependencies": {
-          "AwALegado.Models": "[0.5.2, )"
+          "AwALegado.Models": "[0.7.0, )"
         }
       }
     },
