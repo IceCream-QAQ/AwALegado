@@ -26,6 +26,7 @@ git archive HEAD | docker run --rm -i --platform "linux/$platform" -w /build \
     -v "$sdk:/opt/dotnet:ro" -v "${JAVA_HOME:?Set JAVA_HOME to JDK 21}:/opt/java:ro" \
     -v /usr/share/fonts:/usr/share/fonts/runner:ro -v "$out:/packages" \
     -e DOTNET_ROOT=/opt/dotnet -e JAVA_HOME=/opt/java \
+    -e AWALEGADO_VERSION -e AWALEGADO_BUILD \
     -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \
     "quay.io/rockylinux/rockylinux:$el@sha256:$digest" bash -ec '
         export PATH="$DOTNET_ROOT:$JAVA_HOME/bin:$PATH"

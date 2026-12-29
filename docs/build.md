@@ -2,7 +2,7 @@
 
 ## 从 GitHub 获取
 
-打开 [NativeAOT packages](https://github.com/IceCream-QAQ/AwALegado/actions/workflows/native.yml)，选择成功的运行记录，在 Artifacts 中按文件名下载。每个产物单独上传，不再套一层 ZIP。推送到 master、推送 v 开头的标签或点击 Run workflow 可以触发打包。纯文档更新跳过自动打包。工作流只申请仓库内容读取权限，不发布到应用商店。
+[GitHub Releases](https://github.com/IceCream-QAQ/AwALegado/releases) 提供按版本发布的安装包、更新日志和校验文件。开发版可在 [NativeAOT packages](https://github.com/IceCream-QAQ/AwALegado/actions/workflows/native.yml) 的成功运行记录中按文件名下载 Artifacts。每个产物单独上传，不再套一层 ZIP。
 
 | 目标 | 运行器 | 输出 |
 | --- | --- | --- |
@@ -13,7 +13,26 @@
 | android-arm64 | ubuntu-24.04 | AwALegado-android-arm64-debug.apk |
 | ios-arm64 | macos-15 | AwALegado-ios-arm64-unsigned.ipa |
 
-共 12 个构建任务，全部成功后提供 21 个文件，其中 Linux 占 16 个。构建日志包含各个文件的 SHA-256。可用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 核对下载。
+共 12 个构建任务，全部成功后提供 21 个文件，其中 Linux 占 16 个。用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 计算下载文件的摘要，与 Release 附件 `SHA256SUMS` 中同名文件的记录对照。
+
+## 标签发版
+
+将需要发布的提交推送到 `master` 后，在该提交上创建并推送一个新标签。以下以正式版 `v0.6.0` 为例。
+
+```sh
+git tag -a v0.6.0 -m "AwALegado v0.6.0"
+git push origin v0.6.0
+```
+
+- 正式版使用 `vX.Y.Z`。`vX.Y.Z-beta.N` 和 `vX.Y.Z-rc.N` 会发布为预发布版，不替换最新正式版。各段使用十进制整数，不加多余的前导零。
+- 仅新标签的推送触发发布。`master` 推送和手动运行只打包，主分支上的纯文档更新会跳过自动构建。标签格式不符合规则时，版本检查会阻止发版。
+- 工作流先用完整 Git 历史计算一次版本。标签去掉 `v` 得到显示版本，构建号为 `git rev-list --count HEAD`，统计本次提交及它的所有祖先。普通分支构建沿第一父链查找最近的版本标签，找不到时沿用 `Directory.Build.props` 的版本名。建议始终在主线的新提交上打标签，避免改写历史或在同一提交上发布多个版本造成构建号倒退或重复。
+- 更新日志以上一个主线版本标签为起点，排除该标签已有的提交，包含本次标签的提交。预发布标签也可作为起点。日志逐条列出提交标题和链接，包含合并提交和新合入的分支提交。首个版本列出全部历史。
+- 发布任务等待全部构建成功，再检查 21 个文件的文件名、完整性和校验值。只有发布任务申请 `contents: write`。它使用 GitHub 自动提供的令牌，上传安装包和 `SHA256SUMS` 后公开 Release。若构建失败，可在 Actions 重跑失败任务。若上传中断，先检查 Releases 中是否有未完成的草稿，处理后再重跑。工作流不会覆盖已发布的版本，也不会提交版本文件或发布到应用商店。
+
+以 `v0.6.0-rc.1` 和第 28 个提交为例，Android 版本为 `0.6.0-rc.1`，构建号为 `28`。Apple 平台使用纯数字版本 `0.6.0` 和构建号 `28`。Windows 文件版本为 `0.6.0.28`。RPM 和 DEB 使用 `0.6.0~rc.1-28`，让预发布版排在同版本的正式版之前。RPM 还会附加 EL 主版本。为适配 Windows 四段文件版本，当前构建号上限为 65535。
+
+本地运行 `python3 -m unittest discover -s Tests -p 'test_release.py' -v` 可在临时仓库中验证发版规则。直接调用打包脚本时默认沿用 `Directory.Build.props`，也可同时设置 `AWALEGADO_VERSION`（去掉 `v`）和 `AWALEGADO_BUILD`，复现指定版本。
 
 ## 平台说明
 
@@ -38,7 +57,7 @@ Debian 和 Ubuntu 用户可选择对应架构的 DEB。RHEL 系用户按系统�
 
 在[首次分层构建](https://github.com/IceCream-QAQ/AwALegado/actions/runs/52086649970)中，两种架构检查出的最高 GLIBC 符号版本一致。EL8 为 2.27，EL9 为 2.34，EL10 为 2.38。该结果用于核对链接环境，实际运行还取决于 CPU、图形库、ICU 和 OpenSSL。支持范围按表中构建基线选择。
 
-以下命令按系统和架构任选一组。安装后可从应用菜单或命令 `AwALegado` 启动。RPM 和 DEB 包名均为 `awalegado`，可分别用 `sudo dnf remove awalegado` 或 `sudo apt remove awalegado` 卸载。包管理器使用 `Directory.Build.props` 中的应用版本和构建号识别升级，RPM 还会加上 `.el8`、`.el9` 或 `.el10` 后缀。卸载不删除用户目录里的数据。
+以下命令按系统和架构任选一组。安装后可从应用菜单或命令 `AwALegado` 启动。RPM 和 DEB 包名均为 `awalegado`，可分别用 `sudo dnf remove awalegado` 或 `sudo apt remove awalegado` 卸载。包管理器使用应用版本和构建号识别升级，RPM 还会加上 `.el8`、`.el9` 或 `.el10` 后缀。卸载不删除用户目录里的数据。
 
 ```sh
 # Debian / Ubuntu，amd64

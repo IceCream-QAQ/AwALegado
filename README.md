@@ -4,7 +4,7 @@
 
 ## 下载与构建
 
-在 [GitHub Actions](https://github.com/IceCream-QAQ/AwALegado/actions/workflows/native.yml) 中打开成功的运行记录，按平台从 Artifacts 下载单个文件。工作流也可以从 Actions 页面手动触发。
+在 [GitHub Releases](https://github.com/IceCream-QAQ/AwALegado/releases) 下载版本安装包、更新日志和 `SHA256SUMS`。开发版可在 [GitHub Actions](https://github.com/IceCream-QAQ/AwALegado/actions/workflows/native.yml) 的成功运行记录中按平台下载。推送新版本标签会自动发版，详见[标签发版](docs/build.md#标签发版)。
 
 | 平台 | 文件 | 使用说明 |
 | --- | --- | --- |

@@ -16,6 +16,11 @@ import tarfile
 import tempfile
 import zipfile
 
+if __package__:
+    from .versioning import build_version
+else:
+    from versioning import build_version
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(os.environ.get("OUT_DIR", ROOT / "artifacts")).resolve()
 TARGETS = ("win-x64", "linux-x64", "linux-arm64", "linux-musl-x64", "linux-musl-arm64",
@@ -109,7 +114,8 @@ def linux(rid, binary, work):
     (app / desktop.name).symlink_to(desktop.relative_to(app))
     desktop.write_text(
         "[Desktop Entry]\nType=Application\nName=AwALegado\nExec=AwALegado\n"
-        "Icon=awalegado\nCategories=Office;Literature;\nTerminal=false\n", encoding="utf-8")
+        "Icon=awalegado\nCategories=Office;Literature;\nTerminal=false\n"
+        f"X-AppImage-Version={build_version().name}\n", encoding="utf-8")
     payload = work / "root.squashfs"
     run("mksquashfs", app, payload, "-noappend", "-all-root", "-no-progress", "-comp", "gzip")
     label = "amd64" if cpu == "x64" else "aarch64"
@@ -201,7 +207,11 @@ def macos(binary, work):
     contents = bundle / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     shutil.copytree(ROOT / "licenses", contents / "Resources/licenses")
-    shutil.copy2(ROOT / "Desktop/Info.plist", contents)
+    version = build_version()
+    info = plistlib.loads((ROOT / "Desktop/Info.plist").read_bytes())
+    info["CFBundleShortVersionString"] = version.numeric
+    info["CFBundleVersion"] = version.build
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
     shutil.copy2(ROOT / "assets/AwALegado.icns", contents / "Resources")
     executable = contents / "MacOS/AwALegado"
     shutil.copy2(binary, executable)
@@ -221,6 +231,9 @@ def ios(project, work):
     shutil.copytree(bundle, staged, symlinks=True)
     with (staged / "Info.plist").open("rb") as src:
         info = plistlib.load(src)
+    version = build_version()
+    require(info["CFBundleShortVersionString"] == version.numeric and info["CFBundleVersion"] == version.build,
+            "Unexpected iOS display version or build number")
     require(set(info["UIDeviceFamily"]) == {1, 2} and info["CFBundleSupportedPlatforms"] == ["iPhoneOS"],
             "Expected a device app supporting iPhone and iPad")
     unsigned(staged / info["CFBundleExecutable"])
@@ -263,7 +276,7 @@ def build(rid, work, restore_args):
     # Resolve the Android SDK with its nested global.json. DotKt and Reader stay on net10.0.
     cwd = project.parent
     publish = work / "publish"
-    properties = ["-p:Configuration=Release"]
+    properties = ["-p:Configuration=Release", *build_version().properties(rid)]
     if rid != "osx-arm64":
         properties.append(f"-p:NuGetLockFilePath=obj/{rid}.packages.lock.json")
     if rid == "android-arm64" and os.environ.get("ANDROID_NDK_HOME"):

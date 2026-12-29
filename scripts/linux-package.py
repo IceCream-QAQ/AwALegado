@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from xml.etree import ElementTree
+from versioning import build_version
 
 ROOT = Path(__file__).resolve().parents[1]
 FLOORS = {"8": "2.28", "9": "2.34", "10": "2.39"}
@@ -68,12 +68,10 @@ def main():
     usr = Path(paths[0] if paths else "squashfs-root/usr").resolve()
     require((usr / "bin/AwALegado").is_file(), "Missing reader executable")
     dest = Path(filename).resolve()
-    props = ElementTree.parse(ROOT / "Directory.Build.props")
-    version = props.findtext(".//Version")
-    release = props.findtext(".//ApplicationVersion")
+    version = build_version()
     with tempfile.TemporaryDirectory() as folder:
         pack = {"rpm": rpm, "deb": deb}[kind]
-        pack(usr, dest, Path(folder), arch, el, version, release)
+        pack(usr, dest, Path(folder), arch, el, version.linux, version.build)
     print(f"{hashlib.sha256(dest.read_bytes()).hexdigest()}  {dest}")
 
 

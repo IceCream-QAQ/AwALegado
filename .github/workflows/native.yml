@@ -22,10 +22,31 @@ env:
   PYTHONUTF8: '1'
 
 jobs:
+  version:
+    if: github.event.deleted != true
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      build: ${{ steps.resolve.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve version and build number
+        id: resolve
+        run: python3 scripts/versioning.py >> "$GITHUB_OUTPUT"
+      - name: Test release tooling
+        run: python3 -m unittest discover -s Tests -p 'test_release.py' -v
+
   package:
+    needs: version
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
+    env:
+      AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
+      AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
     strategy:
       fail-fast: false
       matrix:
@@ -96,6 +117,7 @@ jobs:
           archive: false
 
   linux:
+    needs: version
     name: linux-${{ matrix.arch }}-${{ matrix.libc }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
@@ -112,6 +134,8 @@ jobs:
             runner: ubuntu-24.04-arm
             musl_rid: linux-musl-arm64
     env:
+      AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
+      AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
       FILE: artifacts/packages/linux-${{ matrix.arch }}-${{ matrix.libc }}/AwALegado-linux-${{ matrix.arch }}-${{ matrix.libc }}
     steps:
       - uses: actions/checkout@v6
@@ -158,3 +182,39 @@ jobs:
           path: ${{ env.FILE }}.deb
           if-no-files-found: error
           archive: false
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    needs: [version, package, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/packages
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify all packages and collect commit history
+        env:
+          AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
+          AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
+        run: python3 scripts/release.py "$RUNNER_TEMP/packages" "$RUNNER_TEMP/notes.md"
+      - name: Publish the verified tag and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "AwALegado $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
+            "${flags[@]}" "$RUNNER_TEMP/packages/"*
