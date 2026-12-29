@@ -47,6 +47,7 @@ private fun notes(body: String): String {
 }
 
 internal class UpdateDialog(private val client: ReleaseClient) {
+    private val installed = "v" + client.Installed + if (client.Build > 0) "  (#${client.Build})" else ""
     var destination: UpdateDestination? = null
     var visible by state(false)
         private set
@@ -207,7 +208,7 @@ internal class UpdateDialog(private val client: ReleaseClient) {
 
     fun entry(scope: UiScope) = with(scope) {
         HStack(6) {
-            Text("v" + client.Installed).classes("hint").single().expanded()
+            Text(installed).classes("hint").single().expanded()
             Button("检查更新") { checkLatest(true) }.id("check-updates").classes("link")
         }.fillWidth().fixed().css("padding:3px 6px")
     }
@@ -237,7 +238,7 @@ internal class UpdateDialog(private val client: ReleaseClient) {
                             error.isNotEmpty() -> "检查更新失败"
                             else -> "已是最新版本"
                         }).classes("heading").single().id("update-title")
-                        Text("当前版本 v" + client.Installed + size).classes("hint").single()
+                        Text("当前版本 " + installed + size).classes("hint").single()
                     }.expanded().css("min-width:0")
                 }.fixed().fillWidth()
                 if (update != null) {

@@ -25,6 +25,7 @@ private const val latest = "https://api.github.com/repos/$repository/releases/la
 private const val maxPackage = 512L * 1024 * 1024
 private val versionFormat = Regex("""\A(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})(?:-(beta|rc)\.(0|[1-9][0-9]*))?\z""", RegexOptions.NonBacktracking)
 private val digestFormat = Regex("""\Asha256:[0-9a-fA-F]{64}\z""", RegexOptions.NonBacktracking)
+private val releaseIdentity = Regex("""\A<!-- awalegado build=([1-9][0-9]{0,4}) commit=([0-9a-f]{40}) -->\r?\n""", RegexOptions.NonBacktracking)
 
 class UpdateTarget private constructor(val Asset: String) {
     companion object {
@@ -63,12 +64,16 @@ private val github = HttpClient(HttpClientHandler().apply {
 }
 
 // No credentials from the connected library are used for GitHub requests.
-class ReleaseClient(val Target: UpdateTarget, val Installed: String, private val http: HttpClient) {
+class ReleaseClient(val Target: UpdateTarget, val Installed: String, private val http: HttpClient,
+                    val Build: Int = 0, private val commit: String = "") {
     constructor(target: UpdateTarget, installed: String) : this(target, installed, github)
-    constructor(target: UpdateTarget) : this(target, installedVersion(), github)
+    constructor(target: UpdateTarget) : this(target, installedVersion(), github, installedBuild(), installedCommit())
 
     companion object {
-        fun installedVersion() = Encoding.UTF8.GetString(Resources.Read("ReaderVersion.txt")).trim().removePrefix("\uFEFF")
+        private val identity = Encoding.UTF8.GetString(Resources.Read("ReaderVersion.txt")).removePrefix("\uFEFF").split('\n')
+        fun installedVersion() = identity.first().trim()
+        fun installedBuild() = identity.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+        fun installedCommit() = identity.getOrNull(2)?.trim().orEmpty()
     }
 
     private fun numeric(value: String): Version {
@@ -76,8 +81,8 @@ class ReleaseClient(val Target: UpdateTarget, val Installed: String, private val
         return Version(value.substringBefore('-'))
     }
 
-    // Only compare published stable tags. A stable build supersedes its
-    // own beta/rc, but an older stable build must never downgrade a preview.
+    // Promotions can change the tag without changing the installed binary.
+    // Match the commit for identity and use the build number for ordering.
     fun Parse(json: String): AppRelease? {
         val doc = JsonDocument.Parse(json)
         try {
@@ -85,9 +90,18 @@ class ReleaseClient(val Target: UpdateTarget, val Installed: String, private val
             if (info.GetProperty("draft").GetBoolean() || info.GetProperty("prerelease").GetBoolean()) return null
             val tag = info.GetProperty("tag_name").GetString().orEmpty()
             if (!tag.startsWith("v") || '-' in tag) return null
-            val compare = numeric(tag.substring(1)).CompareTo(numeric(Installed))
-            if (compare < 0 || compare == 0 && '-' !in Installed) return null
-            val body = info.GetProperty("body").GetString().orEmpty()
+            val published = numeric(tag.substring(1))
+            val notes = info.GetProperty("body").GetString().orEmpty()
+            val identity = releaseIdentity.Match(notes)
+            if (identity.Success && commit.equals(identity.Groups[2].Value, true)) return null
+            if (identity.Success && Build > 0) {
+                if (identity.Groups[1].Value.toInt() <= Build) return null
+            } else {
+                // Older releases do not have a machine-readable identity.
+                val compare = published.CompareTo(numeric(Installed))
+                if (compare < 0 || compare == 0 && '-' !in Installed) return null
+            }
+            val body = if (identity.Success) notes.substring(identity.Length) else notes
             val page = AppRelease(tag, body)
             val expected = Target.Asset
             if (expected.isEmpty()) return page

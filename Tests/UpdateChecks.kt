@@ -54,6 +54,22 @@ internal suspend fun updates() {
         check(fixture.count == 1 && update.Tag == "v1.10.0" && update.Body == "## 变更\n修复阅读位置")
         check(update.Asset == "AwALegado-windows-amd64.exe" && update.Page == "$origin/tag/v1.10.0")
         val json = fixture.json()
+        val sha = "a".repeat(40)
+        fun promoted(build: Int, source: String = sha) =
+            json.replace("## 变更", "<!-- awalegado build=$build commit=$source -->\\n## 变更")
+        val dev = ReleaseClient(UpdateTarget.Windows, "1.9.9", http, 40, sha)
+        check(dev.Parse(promoted(40)) == null)
+        check(dev.Parse(promoted(41)) == null)
+        check(dev.Parse(promoted(39, "b".repeat(40))) == null)
+        check(dev.Parse(promoted(40, "b".repeat(40))) == null)
+        val newer = promoted(41, "b".repeat(40))
+        check(dev.Parse(newer)?.Body == update.Body)
+        check(ReleaseClient(UpdateTarget.Windows, "1.10.0", http, 40, sha).Parse(newer)?.CanDownload == true)
+        check(dev.Parse(json) != null)
+        check(ReleaseClient.installedBuild() > 0)
+        System.Environment.GetEnvironmentVariable("AWALEGADO_COMMIT")?.let {
+            check(ReleaseClient.installedCommit() == it)
+        }
         check(ReleaseClient(UpdateTarget.Windows, "1.10.0").Parse(json) == null)
         check(ReleaseClient(UpdateTarget.Windows, "2.0.0").Parse(json) == null)
         check(ReleaseClient(UpdateTarget.Windows, "1.10.0-rc.1").Parse(json)?.CanDownload == true)
