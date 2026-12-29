@@ -13,15 +13,28 @@
 | android-arm64 | ubuntu-24.04 | 开发构建为 AwALegado-android-arm64-debug.apk，Release 为 AwALegado-android-arm64-release.apk |
 | ios-arm64 | macos-15 | AwALegado-ios-arm64-unsigned.ipa |
 
-共 11 个构建任务，全部成功后提供 21 个文件，其中 Linux 占 16 个。用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 计算下载文件的摘要，与 Release 附件 `SHA256SUMS` 中同名文件的记录对照。
+完整构建包含 11 个打包任务，提供 21 个安装包，其中 Linux 占 16 个。推送到 `master` 的构建还会保存一个小型 JSON 记录，用于后续发版。用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 计算下载文件的摘要，与 Release 附件 `SHA256SUMS` 中同名文件的记录对照。
 
-macOS 和 iOS 共用一个 `macos-15` 任务，每次工作流运行只为 Apple 平台排一次队。先构建并上传 DMG 和应用 TAR，再切换 Xcode 和 .NET SDK 构建 IPA。两个平台共用 JDK、Python 和 NuGet 缓存。iOS 从同一提交解出独立的源码目录，避免复用桌面构建的 `bin` 和 `obj`。
+完整构建时，macOS 和 iOS 共用一个 `macos-15` 任务，Apple 平台只排一次队。先构建并上传 DMG 和应用 TAR，再切换 Xcode 和 .NET SDK 构建 IPA。两个平台共用 JDK、Python 和 NuGet 缓存。iOS 从同一提交解出独立的源码目录，避免复用桌面构建的 `bin` 和 `obj`。
 
 共用工具准备成功后，即使 macOS 的打包或上传失败，未取消的任务仍会尝试构建 iOS。任一平台失败都会阻止 Android 正式签名和版本发布，已成功上传的文件仍可下载。重跑这个任务会重新构建两个平台。
 
 ## 标签发版
 
-`scripts/build.py` 把版本名传入 MSBuild 的 `Version` 属性，Wire 在构建时将它写入嵌入资源 `ReaderVersion.txt`。更新检查从资源读取当前版本，保留 beta 和 rc 后缀。同一数字版本的正式版优先于预发布版，较旧的正式版不会触发降级。开发机直接构建时使用 `Directory.Build.props` 的默认值。
+标签决定 GitHub Release 的名称和发布渠道。安装包保留编译时的版本名。工作流把版本名、构建号和完整提交 SHA 逐行写入应用的嵌入资源 `ReaderVersion.txt`。在开发机上直接构建时，版本名和构建号默认取自 `Directory.Build.props`，提交 SHA 可通过环境变量 `AWALEGADO_COMMIT` 提供。
+
+### 复用 master 构建
+
+1. 如需让包内版本名与计划发布的版本一致，在推送前将 `Directory.Build.props` 的 `Version` 填为目标版本（不带 `v`）。`master` 取预填值与最近标签中较新的版本。构建号仍取 `git rev-list --count HEAD`，无需手动更新 `ApplicationVersion`。
+2. 等待同一提交的 `master` 推送构建成功，再创建新标签。标签工作流先在 Linux 上用 `git rev-parse HEAD^{commit}` 解析提交，避免误用附注标签对象的 SHA。只查本仓库 `native.yml` 的成功 `push` 记录。机器可读的 `AwALegado-build-v*.json` 记录包含运行 ID、提交 SHA、包内版本和构建号。
+3. 同一运行的提交 SHA 和构建号都必须一致。预检核对记录摘要、21 个包的文件名、有效期、大小和 SHA-256 摘要信息。命中时跳过所有打包任务，按原始产物 ID 下载 20 个非 Android 包和 1 个待签名 APK。APK 按原包版本名及构建号校验并正式签名，发版时再次核对标签提交和 21 个包。构建记录和调试 APK 均不随 Release 发布。
+4. 若构建仍在排队、失败、过期、缺少文件或元数据，或查询 GitHub 失败，立即按标签完整重建。若文件在预检通过后被删除或下载时校验不符，工作流会停止发布。重跑整个工作流可重新判断是否需要构建。
+
+例如，`master` 的版本名为 `0.7.0`、构建号为 `49`，同一提交随后发布 `v0.8.0-rc.1` 和 `v0.8.0`。只要主分支产物仍可用，两次都可以复用。系统和包管理器显示的版本仍为 `0.7.0`，Release 会注明包内版本。Android 开发包使用调试证书，无法直接覆盖安装正式签名包，反向也一样。
+
+Release 正文首行固定为 `<!-- awalegado build=49 commit=<完整提交 SHA> -->`（示意），供客户端从一次 REST 请求中读取。相同提交不重复提醒，不同提交仅在正式版构建号更大时提示。旧版公告缺少标记时沿用版本名比较。提交数不能唯一标识提交，避免重写发版分支历史。
+
+### 发布步骤
 
 首次发版前先配置 [Android 发布签名](#android-发布签名)。将需要发布的提交推送到 `master` 后，在该提交上创建并推送一个新标签。以下以正式版 `v0.6.0` 为例。
 
@@ -32,9 +45,9 @@ git push origin v0.6.0
 
 - 正式版使用 `vX.Y.Z`。`vX.Y.Z-beta.N` 和 `vX.Y.Z-rc.N` 会发布为预发布版，不替换最新正式版。各段使用十进制整数，不加多余的前导零。
 - 仅新标签的推送触发发布。`master` 推送和手动运行只打包，主分支上的纯文档更新会跳过自动构建。标签格式不符合规则时，版本检查会阻止发版。
-- 工作流先用完整 Git 历史计算一次版本。标签去掉 `v` 得到显示版本，构建号为 `git rev-list --count HEAD`，统计本次提交及它的所有祖先。普通分支构建沿第一父链查找最近的版本标签，找不到时沿用 `Directory.Build.props` 的版本名。建议始终在主线的新提交上打标签，避免改写历史或在同一提交上发布多个版本造成构建号倒退或重复。
+- 工作流沿第一父链查找最近的版本标签。构建号统计本次提交及它的所有祖先。无法复用时，标签去掉 `v` 后用作新包的版本名。
 - 更新日志以上一个主线版本标签为起点，排除该标签已有的提交，包含本次标签的提交。预发布标签也可作为起点。日志逐条列出提交标题和链接，包含合并提交和新合入的分支提交。首个版本列出全部历史。
-- 发布任务等待全部构建成功，再检查 21 个文件的文件名、完整性和校验值。只有发布任务申请 `contents: write`。它使用 GitHub 自动提供的令牌，上传安装包和 `SHA256SUMS` 后公开 Release。若构建失败，可在 Actions 重跑失败任务。若上传中断，先检查 Releases 中是否有未完成的草稿，处理后再重跑。工作流不会覆盖已发布的版本，也不会提交版本文件或发布到应用商店。
+- 发布任务等待正式签名成功，再检查 21 个文件的文件名、完整性和校验值。只有发布任务申请 `contents: write`。它使用 GitHub 自动提供的令牌，上传安装包和 `SHA256SUMS` 后公开 Release。若构建失败，可在 Actions 重跑失败任务。若上传中断，先检查 Releases 中是否有未完成的草稿，处理后再重跑。工作流不会覆盖已发布的版本，也不会提交版本文件或发布到应用商店。
 
 以 `v0.6.0-rc.1` 和第 28 个提交为例，Android 版本为 `0.6.0-rc.1`，构建号为 `28`。Apple 平台使用纯数字版本 `0.6.0` 和构建号 `28`。Windows 文件版本为 `0.6.0.28`。RPM 和 DEB 使用 `0.6.0~rc.1-28`，让预发布版排在同版本的正式版之前。RPM 还会附加 EL 主版本。为适配 Windows 四段文件版本，当前构建号上限为 65535。
 
@@ -42,7 +55,7 @@ git push origin v0.6.0
 
 ## Android 发布签名
 
-执行 `master` 构建、手动运行或本地打包时，Android 使用 Release 优化和临时调试证书。推送正式版、Beta 或 RC 标签时，全部构建任务成功后才启动独立的 `sign-android` 任务。它在新运行器上使用 [apksigner](https://developer.android.com/tools/apksigner) 替换已有签名，保留经过测试的应用内容。只有该任务的签名步骤会收到密钥和密码。发布任务只接收已验证的 APK、公开证书指纹和文件摘要。
+执行 `master` 构建、手动运行或本地打包时，Android 使用 Release 优化和临时调试证书。推送正式版、Beta 或 RC 标签时，复用预检命中或全部打包任务成功后，才启动独立的 `sign-android` 任务。它在新运行器上使用 [apksigner](https://developer.android.com/tools/apksigner) 替换已有签名，保留经过测试的应用内容。只有该任务的签名步骤会收到密钥和密码。发布任务只接收已验证的 APK、公开证书指纹和文件摘要。
 
 ### 首次配置
 

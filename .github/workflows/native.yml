@@ -25,10 +25,17 @@ jobs:
   version:
     if: github.event.deleted != true
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       build: ${{ steps.resolve.outputs.build }}
       commit: ${{ steps.resolve.outputs.commit }}
+      source_run: ${{ steps.reuse.outputs.source_run }}
+      package_version: ${{ steps.reuse.outputs.package_version || steps.resolve.outputs.version }}
+      apk_id: ${{ steps.reuse.outputs.apk_id }}
+      package_ids: ${{ steps.reuse.outputs.package_ids }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,9 +46,25 @@ jobs:
         run: python3 scripts/versioning.py >> "$GITHUB_OUTPUT"
       - name: Test release tooling
         run: python3 -m unittest discover -s Tests -p 'test_release.py' -v
+      - name: Record master build or find reusable packages for a new tag
+        id: reuse
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || (github.ref_type == 'tag' && github.event.created))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWALEGADO_VERSION: ${{ steps.resolve.outputs.version }}
+          AWALEGADO_BUILD: ${{ steps.resolve.outputs.build }}
+        run: python3 scripts/reuse.py
+      - name: Upload master build identity
+        if: steps.reuse.outputs.receipt != ''
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.reuse.outputs.receipt }}
+          if-no-files-found: error
+          archive: false
 
   package:
     needs: version
+    if: needs.version.outputs.source_run == ''
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
@@ -95,6 +118,7 @@ jobs:
 
   apple:
     needs: version
+    if: needs.version.outputs.source_run == ''
     name: osx-arm64 + ios-arm64
     runs-on: macos-15
     timeout-minutes: 100
@@ -174,6 +198,7 @@ jobs:
 
   linux:
     needs: version
+    if: needs.version.outputs.source_run == ''
     name: linux-${{ matrix.arch }}-${{ matrix.libc }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
@@ -241,8 +266,18 @@ jobs:
           archive: false
 
   sign-android:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.created
+    # The only valid skipped builds are the three groups bypassed on a hit.
+    if: >-
+      !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      github.event.created && needs.version.result == 'success' &&
+      ((needs.version.outputs.source_run != '' && needs.package.result == 'skipped' &&
+        needs.apple.result == 'skipped' && needs.linux.result == 'skipped') ||
+       (needs.version.outputs.source_run == '' && needs.package.result == 'success' &&
+        needs.apple.result == 'success' && needs.linux.result == 'success'))
     needs: [version, package, apple, linux]
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: android-release
@@ -258,16 +293,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/download-artifact@v8
+      - name: Download the new Android build
+        if: needs.version.outputs.source_run == ''
+        uses: actions/download-artifact@v8
         with:
           name: AwALegado-android-arm64-debug.apk
+          path: ${{ runner.temp }}/android-input
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Download the verified master APK by artifact ID
+        if: needs.version.outputs.source_run != ''
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.version.outputs.source_run }}
+          artifact-ids: ${{ needs.version.outputs.apk_id }}
           path: ${{ runner.temp }}/android-input
           skip-decompress: true
           digest-mismatch: error
       - name: Sign and verify Android APK
         id: sign
         env:
-          AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
+          AWALEGADO_VERSION: ${{ needs.version.outputs.package_version }}
           AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -280,18 +327,33 @@ jobs:
           archive: false
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.created
-    needs: [version, package, apple, linux, sign-android]
+    if: >-
+      !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      github.event.created && needs.version.result == 'success' && needs.sign-android.result == 'success'
+    needs: [version, sign-android]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - name: Download the 20 non-Android packages from the same master run
+        if: needs.version.outputs.source_run != ''
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.version.outputs.source_run }}
+          artifact-ids: ${{ needs.version.outputs.package_ids }}
+          path: ${{ runner.temp }}/packages
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Download packages produced by this run, including the signed APK
+        uses: actions/download-artifact@v8
         with:
           pattern: '!AwALegado-android-arm64-debug.apk'
           path: ${{ runner.temp }}/packages
@@ -303,6 +365,7 @@ jobs:
           AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
           AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
           AWALEGADO_COMMIT: ${{ needs.version.outputs.commit }}
+          AWALEGADO_PACKAGE_VERSION: ${{ needs.version.outputs.package_version }}
           ANDROID_CERT_SHA256: ${{ needs.sign-android.outputs.certificate }}
           ANDROID_APK_SHA256: ${{ needs.sign-android.outputs.apk_sha256 }}
         run: python3 scripts/release.py "$RUNNER_TEMP/packages" "$RUNNER_TEMP/notes.md"

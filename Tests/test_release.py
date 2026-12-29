@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import release
+import reuse
 import sign_android
 from versioning import Version, build_version, git, nearest_tag, revision_version
 
@@ -119,6 +120,80 @@ class HistoryTests(unittest.TestCase):
         published = {line.split("  ", 1)[1] for line in (packages / "SHA256SUMS").read_text().splitlines()}
         self.assertEqual(published, release.expected_files())
         self.assertNotIn(sign_android.DEBUG_APK, published)
+
+
+class ReuseTests(unittest.TestCase):
+    commit = "a" * 40
+    repo_id = 123
+
+    def setUp(self):
+        self.run = dict(id=42, event="push", head_branch="master", head_sha=self.commit,
+                        status="completed", conclusion="success", path=".github/workflows/native.yml",
+                        repository={"id": self.repo_id}, head_repository={"id": self.repo_id})
+        origin = dict(id=42, head_sha=self.commit, head_branch="master",
+                      repository_id=self.repo_id, head_repository_id=self.repo_id)
+        names = sorted(release.expected_files() - {sign_android.RELEASE_APK})
+        marker, data = reuse.receipt(self.commit, Version("0.7.0-rc.1", "49"), 42)
+        self.files = []
+        for i, name in enumerate([sign_android.DEBUG_APK, *names, marker], 1):
+            contents = data if name == marker else name.encode()
+            self.files.append(dict(name=name, id=i, workflow_run=origin.copy(), size_in_bytes=len(contents),
+                                   expired=False, expires_at="2099-01-01T00:00:00Z",
+                                   digest="sha256:" + hashlib.sha256(contents).hexdigest()))
+
+    def lookup(self, build="49"):
+        def get(path):
+            if "/workflows/" in path:
+                self.assertIn("head_sha=" + self.commit, path)
+                self.assertIn("branch=master", path)
+                self.assertIn("event=push", path)
+                return {"workflow_runs": [self.run]}
+            self.assertIn("/runs/42/artifacts?", path)
+            return {"total_count": len(self.files), "artifacts": self.files}
+        return reuse.find_build("owner/repo", self.repo_id, self.commit, build, get)
+
+    def test_reuse_by_commit_and_build_not_release_name(self):
+        result = self.lookup()
+        self.assertEqual(result["source_run"], "42")
+        self.assertEqual(result["apk_id"], "1")
+        self.assertEqual(result["package_ids"].split(","), [str(i) for i in range(2, 22)])
+        self.assertEqual(result["package_version"], "0.7.0-rc.1")
+        self.assertIsNone(self.lookup("50"))
+
+    def test_wrong_repository_workflow_commit_or_event(self):
+        for key, bad in [("event", "pull_request"), ("event", "workflow_dispatch"), ("head_branch", "other"),
+                         ("head_sha", "b" * 40), ("status", "in_progress"), ("conclusion", "failure"),
+                         ("head_repository", {"id": 555}), ("repository", {"id": 555}),
+                         ("path", ".github/workflows/other.yml")]:
+            with self.subTest(key=key), patch.dict(self.run, {key: bad}):
+                self.assertIsNone(self.lookup())
+
+    def test_incomplete_expired_or_mixed_artifacts(self):
+        for key, bad in [("name", sign_android.RELEASE_APK), ("name", self.files[1]["name"]),
+                         ("expired", True), ("expires_at", "2020-01-01T00:00:00Z"), ("size_in_bytes", 0),
+                         ("id", 2), ("digest", "unverified")]:
+            with self.subTest(key=key), patch.dict(self.files[0], {key: bad}):
+                self.assertIsNone(self.lookup())
+        for key, bad in [("head_sha", "b" * 40), ("id", 43), ("head_repository_id", 999)]:
+            with self.subTest(key=key), patch.dict(self.files[0]["workflow_run"], {key: bad}):
+                self.assertIsNone(self.lookup())
+        with patch.dict(self.files[-1], {"digest": "sha256:" + "0" * 64}):
+            self.assertIsNone(self.lookup())
+        for i in (0, 12, -1):
+            with self.subTest(missing=i), patch.object(self, "files", self.files.copy()):
+                self.files.pop(i)
+                self.assertIsNone(self.lookup())
+
+    def test_lookup_error_rebuilds_instead_of_blocking_the_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "outputs"
+            with patch.dict(os.environ, GITHUB_REF="refs/tags/v1.0.0", GITHUB_REPOSITORY="owner/repo",
+                            GITHUB_REPOSITORY_ID="123", GITHUB_OUTPUT=str(output),
+                            AWALEGADO_VERSION="1.0.0", AWALEGADO_BUILD="49"), \
+                    patch.object(reuse, "git", return_value=self.commit), \
+                    patch.object(reuse, "find_build", side_effect=OSError), patch("builtins.print"):
+                reuse.main()
+            self.assertFalse(output.exists())
 
 
 class SigningTests(unittest.TestCase):
