@@ -15,8 +15,6 @@ internal class Viewport {
         private set
     var padding by state("")
         private set
-    var reviewBackdrop by state("")
-        private set
     // A tablet can fit a navigation rail and still need touch-sized controls.
     // Decide each region independently instead of inferring a device type.
     private var touch by state(false)
@@ -43,9 +41,6 @@ internal class Viewport {
             width = (size.Width.toInt() - left - right).coerceAtLeast(1)
             height = (size.Height.toInt() - top - bottom).coerceAtLeast(1)
             padding = if (area.IsZero) "" else "padding:${top}px ${right}px ${bottom}px ${left}px"
-            // The sheet stays in the safe area. Its dimmer covers the whole
-            // window, including the toolbar and the space under system bars.
-            reviewBackdrop = "left:${-left}px;bottom:${-bottom}px;width:${size.Width.toInt()}px;height:${size.Height.toInt()}px"
         }
         measure(host.Window.SafeAreaInsets)
         val layout = root.LayoutCompleted.subscribe { measure(host.Window.SafeAreaInsets) }

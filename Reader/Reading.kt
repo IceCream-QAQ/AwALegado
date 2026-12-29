@@ -59,7 +59,8 @@ internal class Reading(
         get() = if (viewport.dockToc) pinnedToc else compactToc
         set(value) { if (viewport.dockToc) pinnedToc = value else compactToc = value }
     private val tocVisible get() = showToc && (!discussion.visible || viewport.bothPanels || sheetVisible)
-    private val covered get() = (tocVisible && !viewport.dockToc) || sheetVisible || notes.visible
+    private val floatingPanel get() = sheetVisible || notes.visible || showType
+    private val covered get() = (tocVisible && !viewport.dockToc) || floatingPanel
     private val pageWidth get() = viewport.width -
         (if (tocVisible && viewport.dockToc) viewport.tocWidth else 0) -
         (if (discussion.visible && viewport.dockReviews) viewport.reviewsWidth else 0)
@@ -69,7 +70,7 @@ internal class Reading(
     private var song by state(true)
     private val scroll = scrollController().apply { ScrollAnchoring = false }
     private val turns = PageTurns(scroll, settings) { forward ->
-        if (!loading && !leaving && !covered && !showType)
+        if (!loading && !leaving && !covered)
             go(if (forward) page.Next else page.Previous, !forward)
     }
     private val settingsScroll = scrollController()
@@ -294,7 +295,7 @@ internal class Reading(
     }
 
     private fun syncTurns() {
-        val active = !leaving && !loading && !covered && !showType && !discussion.visible && problem.isEmpty()
+        val active = !leaving && !loading && !covered && !discussion.visible && problem.isEmpty()
         turns.Sync(active, palette.dark, palette.fill, fontPx * 18 / 10)
     }
 
@@ -324,9 +325,10 @@ internal class Reading(
             discussion.close()
             compactToc = false
             turns.Cancel()
+            scroll.Stop()
         }
         showType = !showType
-        if (!showType) paper.Current?.Focus()
+        if (!showType) Root?.RequestAfterLayout { if (IsMounted && !covered) paper.Current?.Focus() }
     }
 
     private fun locatePage(focus: Boolean, fromEnd: Boolean = false) {
@@ -577,7 +579,7 @@ internal class Reading(
                 PhysicalKey.KeyS -> if ((event.Modifiers and KeyModifiers.Control) != KeyModifiers.None) toggleToc() else return
                 else -> return
             }
-        } else if (filter.Current?.IsFocused == true || covered || showType || event.Modifiers != KeyModifiers.None) return
+        } else if (filter.Current?.IsFocused == true || covered || event.Modifiers != KeyModifiers.None) return
         else when (event.Key) {
             "ArrowRight" -> if (paged) turns.Turn(true) else go(page.Next)
             "ArrowLeft" -> if (paged) turns.Turn(false) else go(page.Previous)
@@ -662,7 +664,7 @@ internal class Reading(
                     if (landscape) typeControls()
                     symbol("x", "关闭阅读设置") { toggleSettings() }.id("close-settings")
                 }.fillWidth().fixed()
-                if (compact && !landscape) HStack(3) {
+                if (compact && !landscape) HStack(2) {
                     typeControls()
                 }.fillWidth().fixed().css("justify-content:space-between;margin:3px 0 5px")
                 paperPicker(palette, papers.automatic, landscape) { changePaper(it) }
@@ -672,7 +674,7 @@ internal class Reading(
                 }.fillWidth().fixed().css("margin-top:8px")
                 else {
                     turnChoices()
-                    VStack {}.height(1).fillWidth().classes("rule").fixed()
+                    VStack {}.height(1).fillWidth().classes("rule").fixed().css("margin-top:8px")
                     turnSwitches()
                 }
             }.id("settings-panel").classes("settingsPanel").fixed().fillWidth()
@@ -696,7 +698,7 @@ internal class Reading(
             "cover" -> "横向滑动，当前页覆盖在下一页上"
             "slide" -> "横向滑动，两页同步平移"
             else -> "上下连续滚动，自动衔接下一章"
-        }).classes("hint").fixed().css("margin:10px 0 14px")
+        }).classes("hint").fixed().css("margin-top:10px")
     }
 
     private fun UiScope.turnSwitches() {
@@ -790,7 +792,7 @@ internal class Reading(
                 symbol("chevron-right", "下页目录") { tocPage = part + 1 }.disabled { part == end }
             }.fixed()
         }.classes(if (overlay) "sidebar panel" else "sidebar").key("chapters").id("chapters")
-            .covered(sheetVisible, keepVisible = true)
+            .covered(floatingPanel, keepVisible = true)
             .css(if (overlay) "width:100%" else "width:${viewport.tocWidth}px")
             .padding(horizontal=if (overlay) ((viewport.width - 520) / 2).coerceAtLeast(16) else 13, vertical=if (overlay) 6 else 18)
             .configureElement { it.Role = Role.Navigation; it.AriaLabel = "章节目录" }
@@ -817,6 +819,7 @@ internal class Reading(
             }
         }.id("article").ref(paper).expanded().fillWidth().key("article")
             .css("align-items:center;min-height:0;min-width:0;outline:none")
+            .css(if (floatingPanel) "overflow:hidden" else "")
             .css(if (paged) "touch-action:pan-x" else "")
             .configureElement { it.TabIndex = 0; it.AriaLabel = "章节正文"; turns.Configure(it) }.onScroll { moved() }
     }
@@ -899,7 +902,9 @@ internal class Reading(
     override fun body() = ui {
         effect(palette.dark, appearance.mode) { appearance.systemBars(palette.dark) }
         effect(appearance.mode, page.Index, fontPx, tocVisible, loading, discussion.visible) { menus() }
-        effect(turnMode, volumeTurn, showType, covered, discussion.visible, loading, leaving, problem, palette.key, fontPx) { syncTurns() }
+        effect(turnMode, volumeTurn, covered, discussion.visible, loading, leaving, problem, palette.key, fontPx) { syncTurns() }
+        // Keep offscreen sheet travel and overlay padding out of the window's
+        // scroll range. Only the article and the individual lists can scroll.
         VStack {
             readerToolbar()
             if (problem.isNotEmpty() || loading) {
@@ -916,15 +921,15 @@ internal class Reading(
                     VStack {
                         article()
                         if (paged) node(turns.Layer())
-                        if ((leaving || saveError.isNotEmpty()) && !loading && problem.isEmpty() && !covered && !showType)
+                        if ((leaving || saveError.isNotEmpty()) && !loading && problem.isEmpty() && !covered)
                             syncNotice()
                     }.expanded().fillWidth().classes("paperBody").css("min-height:0;overflow:hidden;position:relative")
                     footer()
-                }.key("reading-pane").expanded().fillHeight().css("min-width:0").covered(covered, keepVisible = sheetVisible || notes.visible)
+                }.key("reading-pane").expanded().fillHeight().css("min-width:0").covered(covered, keepVisible = floatingPanel)
                 if (tocVisible && !viewport.dockToc) contents()
                 if (discussion.visible) discussion.panel(this, viewport, reviewSheet)
                 if (showType) settingsWindow()
-                if (selection && !covered && !showType && !discussion.visible) {
+                if (selection && !covered && !discussion.visible) {
                     VStack {
                         notes.actions(this) { selectionAction(it) }
                     }.key("selection-layer").fillWidth().css("position:absolute;bottom:62px;left:0;align-items:center;z-index:4")
@@ -933,6 +938,6 @@ internal class Reading(
             }.key("reading-body").expanded().css("min-height:0;align-items:stretch;position:relative")
                 .covered(discussion.pictures.viewing, keepVisible = true)
             if (discussion.pictures.viewing) discussion.pictures.overlay(this, viewport)
-        }.screen(appearance, viewport, palette).onKeyDown { keyPress(it) }
+        }.screen(appearance, viewport, palette).css("overflow:clip").onKeyDown { keyPress(it) }
     }
 }

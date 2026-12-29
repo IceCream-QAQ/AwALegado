@@ -176,11 +176,66 @@ internal class ResizeChecks(
         check(secret.IsFocused)
     }
 
+    private fun checkPanelBounds() {
+        fun wheel(id: String) {
+            val point = get(id).BoundingRect.Center
+            window.TrackpadScroll(point, 800f, 80f, ScrollPhase.Began)
+            window.TrackpadScroll(point, 0f, 0f, ScrollPhase.Ended)
+            repeat(4) { pump() }
+        }
+        fun checkBackdrop() {
+            val shade = get("dismiss-reviews").GetBoundingClientRect()
+            val size = window.ClientSize
+            check(abs(shade.Top) < 1f && abs(shade.Left) < 1f &&
+                abs(shade.Right - size.Width) < 1f && abs(shade.Bottom - size.Height) < 1f)
+        }
+
+        resize(Size(390f, 844f), Thickness(0.0, 47.0, 0.0, 34.0))
+        val paper = get("article")
+        val scroll = checkNotNull(paper.ScrollController)
+        val before = scroll.OffsetY
+        tap("typeset")
+        visible("settings-panel")
+        check(paper.IsInert)
+        wheel("settings-panel")
+        check(abs(scroll.OffsetY - before) < 1.0)
+        tap("close-settings")
+        tap("bookmarks")
+        visible("marks-panel")
+        wheel("marks-panel")
+        check(abs(scroll.OffsetY - before) < 1.0)
+        tap("close-marks")
+        tap("comments")
+        waitForReviews(host, false, pump)
+        checkBackdrop()
+        resize(Size(844f, 390f), Thickness(47.0, 0.0, 47.0, 21.0))
+        waitForReviews(host, false, pump)
+        visible("reviews")
+        checkBackdrop()
+        tap("close-reviews")
+        tap("typeset")
+        visible("settings-panel")
+        resize(Size(568f, 320f), Thickness(24.0, 0.0, 28.0, 16.0))
+        visible("settings-panel")
+        val controls = checkNotNull(get("settings-panel").ScrollController)
+        val y = scroll.OffsetY
+        wheel("settings-panel")
+        check(controls.OffsetY > 0 && abs(scroll.OffsetY - y) < 1.0)
+        tap("typeset")
+        check(!paper.IsInert)
+    }
+
     fun reviewSheets(app: Home, settings: HeadlessPlatformSettings) {
         val primary = settings.PrimaryPointerCapability
         val any = settings.AnyPointerCapability
         val article = get("article")
         val scroll = checkNotNull(article.ScrollController)
+        // Even the offscreen part of a moving sheet must not extend the window.
+        val root = checkNotNull(host.Root.RootElement.ScrollController)
+        var overflow = 0f
+        val monitor = host.FrameCompleted.subscribe {
+            overflow = maxOf(overflow, root.MaxOffset.X, root.MaxOffset.Y)
+        }
         fun opened() {
             waitForReviews(host, false, pump)
             val box = get("reviews").BoundingRect
@@ -201,6 +256,7 @@ internal class ResizeChecks(
         }
         try {
             settings.SetPointerCapabilities(PointerCapability.Coarse, PointerCapability.Coarse)
+            checkPanelBounds()
             resize(Size(390f, 844f), Thickness(0.0, 47.0, 0.0, 34.0))
             scroll.JumpTo(0.0, 60.0)
             repeat(3) { pump() }
@@ -244,13 +300,17 @@ internal class ResizeChecks(
             touch(RawPointerEventType.Down, point)
             touch(RawPointerEventType.Up, point)
             closed()
+            check(overflow < .5f && abs(root.OffsetX) < .5 && abs(root.OffsetY) < .5) {
+                "Reading overlay enlarged the root scroll area by $overflow"
+            }
         } finally {
+            monitor.close()
             settings.SetPointerCapabilities(primary, any)
             resize(original)
             scroll.JumpTo(0.0, 0.0)
             repeat(3) { pump() }
         }
-        println("PASS floating comments, scroll handoff, pull, right swipe and iOS edge back")
+        println("PASS bounded overlays, isolated scrolling, pull, right swipe and iOS edge back")
     }
 
     fun papers() {

@@ -252,7 +252,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
         val inline = short && viewport.width >= 540 && showCategories
         if (overlay) Button("") { sheet.Dismiss() }
             .id("dismiss-reviews").key("reviews-scrim").accessibilityLabel("关闭评论")
-            .classes("reviewScrim").css(viewport.reviewBackdrop).ref(sheet.Scrim)
+            .classes("reviewScrim").css("position:fixed;left:0;top:0;width:100%;height:100%").ref(sheet.Scrim)
         VStack {
             if (overlay) HStack {
                 VStack {}.width(38).height(5).cornerRadius(3).classes("reviewGrip")
