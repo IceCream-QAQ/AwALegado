@@ -64,11 +64,22 @@ def verify(binary, out, size):
     sequence = request("/api/shelf/open", dict(bookUrl=origin+"/scroll", name="十二座桥",
                        author="渡口", sourceId=sid, inShelf=True), bearer)
     assert sequence["id"] == 4 and sequence["totalChapterNum"] == 12
+    with HTTP.open(BASE + "/openapi/openapi.yaml", timeout=10) as doc:
+        spec = doc.read()
+        marks = b"/books/{id}/highlights:" in spec
+    env = {**os.environ, "AWALEGADO_TEST_ANNOTATIONS": "1" if marks else "0"}
     subprocess.run([binary, "--check-local", str(out / "live"), *size], check=True, timeout=90,
-                   env={**os.environ, "AWALEGADO_TEST_KEY": key})
+                   env={**env, "AWALEGADO_TEST_KEY": key})
+    if marks:
+        assert len(request("/api/shelf/1/bookmarks", headers=bearer)) == 1
+        assert request("/api/shelf/1/highlights", headers=bearer)[0]["note"] == "窗前"
     subprocess.run([binary, "--check-account", str(out / "account"), *size], check=True, timeout=90,
-                   env={**os.environ, "AWALEGADO_TEST_USER": credentials["username"],
+                   env={**env, "AWALEGADO_TEST_USER": credentials["username"],
                         "AWALEGADO_TEST_PASSWORD": credentials["password"]})
+    if marks:
+        assert not request("/openapi/v1/books/1/bookmarks", headers={"X-API-Key": key})
+        assert "晚风" in request("/openapi/v1/books/1/highlights", headers={"X-API-Key": key})[0]["note"]
+        print("PASS API Key and account annotation round trip")
     shelf = request("/openapi/v1/shelf", headers={"X-API-Key": key})
     item = next(b for b in shelf if b["id"] == 1)
     if item["durChapterIndex"] != 0 or not 0 < item["durChapterPos"] < 10000:

@@ -144,6 +144,15 @@ internal class ReadingAnchor(private val scroll: ScrollController) {
         return if (paged) y else (y - minOf(gap, room)).coerceAtLeast(0.0)
     }
 
+    fun target(row: Element, offset: Int): Double? {
+        clear()
+        chapterId = row.Parent?.Id
+        paragraphId = row.Id
+        character = offset
+        gap = 0.0
+        return resolve(true)
+    }
+
     private fun findText(article: Element): Element? {
         for (i in 0 until article.ChildCount) {
             val chapter = article.Children[i]

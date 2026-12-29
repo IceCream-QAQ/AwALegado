@@ -7,6 +7,8 @@ import AwAUI.Platform.KeyModifiers
 import AwAUI.UI.ScrollAlignment
 import Legado.Book
 import Legado.Detail
+import Legado.Mark
+import Legado.MarkText
 import Legado.Page
 import Legado.Session
 import Legado.Paging.PageTurns
@@ -57,7 +59,7 @@ internal class Reading(
         get() = if (viewport.dockToc) pinnedToc else compactToc
         set(value) { if (viewport.dockToc) pinnedToc = value else compactToc = value }
     private val tocVisible get() = showToc && (!discussion.visible || viewport.bothPanels || sheetVisible)
-    private val covered get() = (tocVisible && !viewport.dockToc) || sheetVisible
+    private val covered get() = (tocVisible && !viewport.dockToc) || sheetVisible || notes.visible
     private val pageWidth get() = viewport.width -
         (if (tocVisible && viewport.dockToc) viewport.tocWidth else 0) -
         (if (discussion.visible && viewport.dockReviews) viewport.reviewsWidth else 0)
@@ -74,6 +76,11 @@ internal class Reading(
     private val tocScroll = scrollController()
     private val currentRow = ref()
     private val paper = ref()
+    private val notes = NotebookPanel(book, checkNotNull(session.Notes), { repaintMarks() },
+        { currentBookmark() }, { visit(it) })
+    private var selection by state(false)
+    private var destination: Mark? = null
+    private var paintedWidth = -1
     private val filter = ref()
     private var aligning = true
     private var lastY = -1.0
@@ -85,6 +92,7 @@ internal class Reading(
 
     override fun onDisappear() {
         releaseLayout()
+        notes.close()
         reviewSheet.Dispose()
         turns.Dispose()
         session.Cancel()
@@ -102,6 +110,11 @@ internal class Reading(
         book.TotalChapterNum = detail.Chapters.size
         current.discussion.attach(page)
         val root = checkNotNull(Root)
+        val selectionChange = root.Selection.SelectionChanged.subscribe {
+            selection = root.Selection.HasSelection && !notes.visible && !discussion.visible && !showType &&
+                isProse(root.Selection.AnchorElement) && isProse(root.Selection.FocusElement)
+        }
+        notes.attach()
         // The typeset width can change twice during one resize (the viewport,
         // then a side panel docking). Anchor on the actual reading surface.
         var width = scroll.ViewportSize.Width
@@ -110,6 +123,10 @@ internal class Reading(
         var chapterHeight = current.height
         var chapterTop = start(current)
         val listener = root.LayoutCompleted.subscribe {
+            if (paintedWidth != pageWidth) {
+                paintedWidth = pageWidth
+                paint()
+            }
             reviewSheet.Layout()
             panel?.discussion?.layoutPictures()
             val size = scroll.ViewportSize
@@ -133,7 +150,7 @@ internal class Reading(
                 source.ready = error == null
             }
         }
-        releaseLayout = { listener.close(); pictures.close() }
+        releaseLayout = { listener.close(); pictures.close(); selectionChange.close() }
         locatePage(true)
         if (book.DurChapterIndex != page.Index || (session.IsSample && !book.Started)) record(0, true)
         else showPosition()
@@ -141,6 +158,7 @@ internal class Reading(
 
     private fun onSectionChanged(part: ChapterSection) {
         if (!IsMounted || leaving || part !in sections) return
+        repaintMarks()
         if (part.discussion.visible) {
             compactToc = false
             showType = false
@@ -163,6 +181,92 @@ internal class Reading(
             return
         }
         locatePage(false)
+    }
+
+    private fun paint() {
+        val select = Root?.Selection ?: return
+        for (section in sections) {
+            val bounds = section.bounds.Current ?: continue
+            section.marked.paint(bounds, select, notes.marks)
+        }
+    }
+
+    private fun isProse(node: AwAUI.UI.Element?): Boolean {
+        var parent = node
+        while (parent != null) {
+            if (parent.HasClass("paragraph-row")) return true
+            parent = parent.Parent
+        }
+        return false
+    }
+
+    private fun repaintMarks() { Root?.RequestAfterLayout { if (IsMounted) paint() } }
+
+    private fun currentBookmark(): MarkText {
+        val item = MarkText()
+        item.ChapterIndex = page.Index
+        item.ChapterName = page.Title.take(500)
+        item.ChapterPos = pos
+        val bounds = current.bounds.Current ?: return item
+        val top = scroll.Element?.BoundingRect?.Top ?: return item
+        for (i in 0 until bounds.ChildCount) {
+            val row = bounds.Children[i]
+            if (row.HasClass("paragraph-row") && row.BoundingRect.Bottom > top) {
+                item.BookText = row.FirstChild?.TextContent.orEmpty().trim().take(100)
+                break
+            }
+        }
+        return item
+    }
+
+    private fun selectionAction(action: String) {
+        val active = Root?.Selection ?: return
+        if (action.isNotEmpty()) {
+            var excerpt: MarkText? = null
+            for (part in sections) {
+                val bounds = part.bounds.Current ?: continue
+                val chosen = part.marked.selected(bounds, active) ?: continue
+                if (excerpt != null) {
+                    problem = "请在同一章内选取文字。"
+                    excerpt = null
+                    break
+                }
+                if (action == "bookmark") {
+                    val target = part.marked.target(bounds, chosen)
+                    val top = if (target == null) null else turns.LinePosition(target.row, target.offset)
+                    chosen.ChapterPos = if (top != null && part.height > 0)
+                        ((top - start(part)) * 10000 / part.height).toInt().coerceIn(0, 10000)
+                        else if (current === part) pos else 0
+                    chosen.ChapterPosEnd = 0
+                    chosen.Style = ""
+                }
+                excerpt = chosen
+            }
+            if (excerpt != null) notes.selected(excerpt, action)
+        }
+        active.Clear()
+        selection = false
+    }
+
+    private fun openNotes() {
+        if (leaving || loading) return
+        showType = false
+        compactToc = false
+        turns.Cancel()
+        scroll.Stop()
+        discussion.close()
+        Root?.Selection?.Clear()
+        notes.open()
+    }
+
+    private fun visit(mark: Mark) {
+        val index = mark.Value.ChapterIndex
+        if (detail.Chapters.none { it.Index == index && !it.IsVolume }) {
+            problem = "原章节已不在目录中，笔记仍保存在本机。"
+            return
+        }
+        destination = mark
+        go(index)
     }
 
     private fun adjust(size: Int = fontPx, serif: Boolean = song) {
@@ -230,6 +334,18 @@ internal class Reading(
                 syncTurns()
                 val limit = scroll.MaxOffset.Y.toDouble()
                 val chapterTop = start(current)
+                val mark = destination
+                if (mark != null && mark.Value.ChapterIndex == page.Index && !loading && current.height > 0) {
+                    destination = null
+                    var ratio = mark.Value.ChapterPos
+                    if (mark.Highlight) {
+                        val row = current.bounds.Current?.let { current.marked.target(it, mark.Value) }
+                        val line = if (row == null) null else turns.Target(row.row, row.offset)
+                        if (line == null) problem = "正文已变化，未找到原划线。"
+                        ratio = if (line == null) 0 else ((line - chapterTop) * 10000 / current.height).toInt()
+                    }
+                    record(ratio.coerceIn(0, 10000), true)
+                }
                 val fallback = if (fromEnd) limit else chapterTop + pos / 10000.0 * current.height
                 val wanted = turns.Align(fallback, fromEnd)
                 // Saved near the foot of a chapter? The following chapter may
@@ -328,6 +444,7 @@ internal class Reading(
                     old.discussion.dispose()
                 }
                 sections = sections.drop(trim) + next
+                repaintMarks()
                 next.discussion.attach(received)
                 if (loading) jump(next)
                 else if (trim > 0) locatePage(false)
@@ -337,7 +454,7 @@ internal class Reading(
             if (IsMounted && pending == index) {
                 pending = -1
                 tailError = reason
-                if (loading) problem = reason
+                if (loading) { destination = null; problem = reason }
                 loading = false
             }
         })
@@ -350,9 +467,10 @@ internal class Reading(
         loading = false
         val changed = target !== current
         current = target
+        repaintMarks()
         tocPage = page.Index / tocSize
         needle = ""
-        if (!fromEnd && (changed || pos != 0)) record(0, true)
+        if (!fromEnd && destination == null && (changed || pos != 0)) record(0, true)
         panel?.discussion?.close()
         locatePage(true, fromEnd)
     }
@@ -378,10 +496,11 @@ internal class Reading(
                 target.discussion.attach(received)
                 jump(target, fromEnd)
             }
-        }, { reason -> problem = reason; loading = false })
+        }, { reason -> destination = null; problem = reason; loading = false })
     }
 
     private fun cancelLoad() {
+        destination = null
         session.Cancel()
         if (pending >= 0) tailError = "已取消加载"
         pending = -1
@@ -422,6 +541,8 @@ internal class Reading(
     fun navigateBack() {
         when {
             leaving -> return
+            notes.visible -> notes.back()
+            selection -> selectionAction("")
             discussion.pictures.dismiss() -> return
             sheetVisible && !discussion.hasExpandedReplies -> reviewSheet.Dismiss()
             loading -> cancelLoad()
@@ -442,7 +563,7 @@ internal class Reading(
     }
 
     private fun keyPress(event: KeyEvent) {
-        if (event.IsComposing || event.DefaultPrevented || sheetVisible || discussion.pictures.viewing) return
+        if (event.IsComposing || event.DefaultPrevented || sheetVisible || discussion.pictures.viewing || notes.visible) return
         if (event.HasPrimaryModifier) {
             when (event.PhysicalKey) {
                 PhysicalKey.KeyF -> showSearch()
@@ -506,13 +627,15 @@ internal class Reading(
                     .disabled { !discussion.ready && discussion.failure.isEmpty() || loading }
                 if (!compact) divider()
             }
+            symbol("bookmark", "书签与笔记") { openNotes() }.id("bookmarks")
+                .pressed(notes.visible).disabled { loading || leaving }
             if (compact) Button("Aa") { toggleSettings() }.size(48).fontSize(18).classes("quiet")
                 .pressed(showType).id("typeset").accessibilityLabel("阅读设置")
             else {
                 typeControls()
                 symbol("settings", "阅读设置") { toggleSettings() }.id("reading-settings").pressed(showType)
             }
-        }.toolbar("阅读工具").key("reader-bar").covered(sheetVisible || discussion.pictures.viewing, keepVisible = true)
+        }.toolbar("阅读工具").key("reader-bar").covered(sheetVisible || discussion.pictures.viewing || notes.visible, keepVisible = true)
     }
 
     private fun UiScope.settingsWindow() {
@@ -760,6 +883,7 @@ internal class Reading(
             item("阅读设置…") { toggleSettings() }
         }) {
             group("阅读") {
+                item("书签与笔记", enabled = !loading && !leaving) { openNotes() }
                 item("返回书架") { returnToShelf() }
                 item("查找章节", "Meta+F") { showSearch() }
                 item("上一章", enabled = previous >= 0 && !loading) { go(previous) }
@@ -792,10 +916,16 @@ internal class Reading(
                             syncNotice()
                     }.expanded().fillWidth().classes("paperBody").css("min-height:0;overflow:hidden;position:relative")
                     footer()
-                }.key("reading-pane").expanded().fillHeight().css("min-width:0").covered(covered, keepVisible = sheetVisible)
+                }.key("reading-pane").expanded().fillHeight().css("min-width:0").covered(covered, keepVisible = sheetVisible || notes.visible)
                 if (tocVisible && !viewport.dockToc) contents()
                 if (discussion.visible) discussion.panel(this, viewport, reviewSheet)
                 if (showType) settingsWindow()
+                if (selection && !covered && !showType && !discussion.visible) {
+                    VStack {
+                        notes.actions(this) { selectionAction(it) }
+                    }.key("selection-layer").fillWidth().css("position:absolute;bottom:62px;left:0;align-items:center;z-index:4")
+                }
+                if (notes.visible) notes.panel(this, viewport)
             }.key("reading-body").expanded().css("min-height:0;align-items:stretch;position:relative")
                 .covered(discussion.pictures.viewing, keepVisible = true)
             if (discussion.pictures.viewing) discussion.pictures.overlay(this, viewport)

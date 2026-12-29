@@ -94,7 +94,11 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                 event.StopPropagation()
             }
         }
-        releaseListeners = { stopMeasuring(); keys.close(); pointer.close() }
+        val lifecycle = checkNotNull(root.Host).LifecycleChanged.subscribe {
+            if (it == AwAUI.Platform.AppLifecycle.Active && (screen == "reading" || screen == "shelf"))
+                session?.Notes?.Resume(shelf)
+        }
+        releaseListeners = { stopMeasuring(); keys.close(); pointer.close(); lifecycle.close() }
         val vault = deviceStore ?: PlatformLoginStore(root.Platform.SecureStorage)
         storage = vault
         canRemember = vault.IsSupported
@@ -226,6 +230,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     }
 
     private fun enter(connection: Session, credential: String, restoring: Boolean = false) {
+        connection.Attach(libraryStorage())
         session = connection
         busy = if (connection.IsLocal) "正在读取本地书架" else "正在同步书架"
         connection.Shelf({ books ->

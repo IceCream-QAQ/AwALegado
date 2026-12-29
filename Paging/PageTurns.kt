@@ -116,6 +116,10 @@ class PageTurns(
         pageBreak = null
     }
 
+    fun Target(row: Element, offset: Int) = anchor.target(row, offset)
+
+    fun LinePosition(row: Element, offset: Int) = ReadingAnchor(scroll).target(row, offset)
+
     fun Remember(initial: Boolean = false) {
         if (!initial || !anchor.valid)
             anchor.capture(minOf(scroll.ViewportSize.Height, visibleHeight).toDouble())

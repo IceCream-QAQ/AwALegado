@@ -125,7 +125,7 @@ internal class ResizeChecks(
         pump()
     }
 
-    private fun tap(id: String) {
+    fun tap(id: String) {
         visible(id)
         val point = get(id).BoundingRect.Center
         touch(RawPointerEventType.Down, point)

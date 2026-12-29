@@ -141,6 +141,15 @@ button:disabled { opacity:0.38; cursor:default; }
 
 .settingsPanel { position:relative; z-index:1; background-color:var(--canvas); border:1px solid var(--line); border-radius:16px;
   box-shadow:0 8px 32px #00000020; }
+.markActions { padding:4px; align-items:center; }
+.markActions .command { font-size:14px; padding:0 8px; }
+.markRow { padding:12px 0 7px; border-bottom:1px solid var(--line); }
+.excerpt { border-left:3px solid var(--input); padding:3px 10px; margin-top:6px;
+  line-height:21px; color:var(--secondary); overflow-wrap:anywhere; }
+.noteText { font-size:15px; line-height:23px; color:var(--foreground); overflow-wrap:anywhere; }
+.noteEditor { height:130px; color:var(--foreground); font-size:16px; line-height:23px;
+  padding:10px; background-color:var(--soft); border:1px solid var(--input); border-radius:10px; margin:14px 0; }
+.noteEditor:focus { outline:none; border-color:var(--ring); }
 .paperAuto { height:34px; color:var(--secondary); }
 .paperChip { height:54px; border:1px solid #80808046; border-radius:10px; }
 .paperChip.chosen { border:2px solid var(--foreground); }

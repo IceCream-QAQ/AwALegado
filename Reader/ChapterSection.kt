@@ -17,6 +17,7 @@ internal class ChapterSection(
     val bounds = ref()
     val discussion = Discussion(session, book) { onChange(this) }
     private val paragraphs = page.Blocks()
+    val marked = MarkedText(page, paragraphs)
     val height get() = bounds.Current?.BoundingRect?.Height?.toDouble() ?: 0.0
     val top get() = bounds.Current?.BoundingRect?.Top?.toDouble() ?: 0.0
 
