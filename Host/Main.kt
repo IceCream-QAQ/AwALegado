@@ -484,6 +484,10 @@ private fun preview(args: Array<String>) {
             click("review-4")
             waitForReviews(host, false) { pump() }
             state(top, "播放语音")
+            if (withPictures) {
+                decoded("comment-avatar-0")
+                decoded("preview-avatar-0")
+            }
             check(find("comment-body-0") == null)
             check(mock == null || mock.CreatedInstances.Count == 0)
             click(top)
@@ -502,6 +506,11 @@ private fun preview(args: Array<String>) {
             click("replies-0")
             state("voice-reply-body-0-0", "暂停语音")
             waitFor(reply)
+            if (withPictures) {
+                decoded("reply-avatar-0-0")
+                decoded("reply-avatar-0-1")
+                saveFrame(host, "$prefix-avatars.png")
+            }
             click(reply)
             state(reply, "重试语音")
             click(reply)
@@ -511,6 +520,11 @@ private fun preview(args: Array<String>) {
             if (mock != null) check(mock.CreatedInstances[2].IsDisposed)
             click("switch--1")
             state(top, "播放语音")
+            if (withPictures) {
+                decoded("comment-avatar-0")
+                waitFor("comment-avatar-1-letter", "春")
+                println("PASS paragraph, preview, expanded reply and chapter avatars, nickname fallback")
+            }
             click(top)
             state(top, "暂停语音")
             mock?.CreatedInstances?.get(3)?.Advance(System.TimeSpan.FromSeconds(3.0))
@@ -650,6 +664,12 @@ private fun preview(args: Array<String>) {
             waitFor("review-title", "章评")
             waitFor("comment-body-0")
             if (jwt) picture("comment-body-0-img-1")
+            if (withPictures) {
+                decoded("comment-avatar-0")
+                decoded("preview-avatar-0")
+                repeat(3) { pump() }
+                check(find("comment-avatar-0-letter") == null && find("comment-avatar-1-letter")?.TextContent == "春")
+            }
             saveFrame(host, "$prefix-chapter-comments.png")
             click("replies-0")
             waitFor("reply-body-0-1")
@@ -667,13 +687,16 @@ private fun preview(args: Array<String>) {
             check(find("reply-list-0") == null)
             if (jwt) {
                 picture("comment-body-0-img-0")
+                if (withPictures) decoded("comment-avatar-0")
                 val list = checkNotNull(find("review-list")?.ScrollController)
                 check(list.OffsetY < 1.0) { "New comment list opened at ${list.OffsetY}" }
                 list.JumpTo(0.0, list.MaxOffset.Y.toDouble())
                 repeat(4) { pump() }
                 check(find("comment-body-0-img-0") == null)
+                if (withPictures) check(find("comment-avatar-0") == null)
                 list.JumpTo(0.0, 0.0)
                 picture("comment-body-0-img-0")
+                if (withPictures) decoded("comment-avatar-0")
                 println("PASS review images, emoji, preview, back, retry and offscreen unloading")
                 click("switch--3")
                 waitFor("review-title", "作家说")

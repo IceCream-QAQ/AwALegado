@@ -42,32 +42,32 @@ function getReviewSummary(chapter) {
 }
 function getReviewDetail(chapter,book,index,data,page) {
     if (Number(index) === 4) return {items:[
-        {id:'v',name:'小满',content:{audio:audio+'/comment.wav',replyCount:2},
-         replies:[{id:'v1',name:'迟夏',content:{text:'听到了。',audio:audio+'/preview.wav'}}]}
+        {id:'v',name:'小满',avatar:audio+'/avatar.png',content:{audio:audio+'/comment.wav',replyCount:2},
+         replies:[{id:'v1',name:'迟夏',avatar:picture,content:{text:'听到了。',audio:audio+'/preview.wav'}}]}
     ]};
     if (Number(index) === 2 && data !== '段落 & +/?') throw '段落数据未正确传递';
     if (Number(index) === -2) {
-        var items = [{id:'0', name:'白露', content:{img:picture}}];
+        var items = [{id:'0', name:'白露', avatar:audio+'/avatar.png', content:{img:picture}}];
         for (var n = 1; n < 32; n++) items.push({id:String(n),name:'渡口',content:'第 ' + n + ' 条章末评论。'});
         return {items:items};
     }
     if (Number(page) === 2) return {items:[{id:'3',name:'秋灯',content:{text:'第三条评论，来自第二页。',img:'data:image/png;base64,YWJj'}}]};
     var first = Number(index) === 2 ? '问号这个比喻很好，好像它也在等谁回来。' : '读到这里，突然很想回一趟家。';
     return {items:[
-        {id:'r 1/&+',name:'小满',content:{text:first, img:picture, time:'昨天',likeCount:12,replyCount:3,
+        {id:'r 1/&+',name:'小满',avatar:audio+'/avatar.png',content:{text:first, img:picture, time:'昨天',likeCount:12,replyCount:3,
             audio:Number(index) === -1 ? audio+'/chapter.wav' : null},
-            replies:[{id:'a',name:'白露',content:'我也注意到了。' + emoji}]},
-        {id:'r2', name:'春山', content:{img:picture,replyCount:1}}
+            replies:[{id:'a',name:'白露',avatar:picture,content:'我也注意到了。' + emoji}]},
+        {id:'r2', name:'春山', avatar:audio+'/broken-avatar.png', content:{img:picture,replyCount:1}}
     ],nextPageUrl:'next'};
 }
 function getReviewReplies(chapter,book,index,data,id,page) {
-    if (id === 'v') return {items:[{id:'v2',name:'秋灯',content:{audio:audio+'/reply.wav',replyToName:'小满'}}]};
+    if (id === 'v') return {items:[{id:'v2',name:'秋灯',avatar:audio+'/reply.png',content:{audio:audio+'/reply.wav',replyToName:'小满'}}]};
     if (id === 'r2' && Number(index) === -1) throw '此条评论的回复暂不可用';
     if (id === 'r2') return {items:[{id:'a',name:'桥头',content:'第二组的独立回复。'}]};
     if (id !== 'r 1/&+') throw '评论 ID 传递错误';
     if (Number(page) === 2) return {items:[{id:'c',name:'秋灯',content:'来自第二页回复。'}]};
     return {items:Number(page) === 1 ? [
-        {id:'a',name:'白露',content:'我也注意到了。'},
-        {id:'b',name:'山岚',content:{text:'猫也在等那艘船吧。<img src="' + picture + '">',replyToName:'小满'}}
+        {id:'a',name:'白露',avatar:picture,content:'我也注意到了。'},
+        {id:'b',name:'山岚',avatar:audio+'/reply.png',content:{text:'猫也在等那艘船吧。<img src="' + picture + '">',replyToName:'小满'}}
     ] : []};
 }

@@ -3,6 +3,7 @@ package awalegado
 import AwAUI.UI.Role
 import Legado.*
 import Legado.Paging.ReviewSheet
+import System.Globalization.StringInfo
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
@@ -18,6 +19,7 @@ private class CommentList(parent: ReviewItem? = null) {
 internal class Discussion(private val session: Session, private val book: Book, private val reflow: () -> Unit) {
     private var requests: ChapterReviews? = null
     val pictures = ReviewPictures()
+    private val avatars = ThumbnailList(false)
     private val voice = ReviewVoice()
     private var summary by state<ReviewSummary?>(null)
     private var summaryError by state("")
@@ -59,6 +61,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
         expanded = emptyList()
         main = CommentList()
         pictures.clear()
+        avatars.clear()
     }
 
     fun stopVoice() = voice.stop()
@@ -113,7 +116,9 @@ internal class Discussion(private val session: Session, private val book: Book, 
     }
 
     fun layoutPictures() {
-        if (visible) requests?.let { pictures.layout(it) }
+        if (!visible) return
+        avatars.layout(session, pictures.list.Current)
+        requests?.let { pictures.layout(it) }
     }
 
     private fun load(target: CommentList) {
@@ -147,12 +152,23 @@ internal class Discussion(private val session: Session, private val book: Book, 
             .pressed(number == para)
     }
 
-    private fun UiScope.byline(item: ReviewItem, reply: Boolean = false) {
-        val size = if (reply) 22 else 28
+    private fun UiScope.avatar(item: ReviewItem, id: String, size: Int) {
+        val position = avatars.bind(item, book.Id, item.Avatar)
+        val image = position?.image
+        val frame = VStack {
+            if (image?.ready != true)
+                Text(StringInfo.GetNextTextElement(item.Author.trim())).fontSize(size / 2)
+                    .single().id("$id-letter")
+            if (image != null && !image.failed) Image(image).size(size).key("avatar").id(id)
+                .cornerRadius(size / 2).css("position:absolute;left:0;top:0;object-fit:cover")
+                .accessibilityLabel(item.Author + "的头像")
+        }.size(size).cornerRadius(size / 2).classes("avatar").css("position:relative;overflow:hidden").fixed()
+        if (position != null) frame.ref(position.bounds)
+    }
+
+    private fun UiScope.byline(item: ReviewItem, id: String, reply: Boolean = false) {
         HStack(8) {
-            VStack {
-                Icon("user-round").size(if (reply) 12 else 15)
-            }.size(size).cornerRadius(size / 2).classes("avatar").fixed()
+            avatar(item, id, if (reply) 22 else 28)
             VStack(2) {
                 Text(item.Author).single().bold()
                 val time = item.Time.orEmpty()
@@ -177,7 +193,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
 
     private fun UiScope.entry(item: ReviewItem, index: Int) {
         VStack(8) {
-            byline(item)
+            byline(item, "comment-avatar-$index")
             content(item, "comment-body-$index")
             if (item.TotalReplies > 0 && (!item.Replies.isNullOrEmpty() || !item.Id.isNullOrEmpty()))
                 replies(item, index)
@@ -189,8 +205,9 @@ internal class Discussion(private val session: Session, private val book: Book, 
         val open = thread in expanded
         val preview = item.Replies?.firstOrNull()
         if (!open && preview != null) {
-            VStack {
-                content(preview, "preview-$index", true)
+            HStack(6) {
+                avatar(preview, "preview-avatar-$index", 20)
+                VStack { content(preview, "preview-$index", true) }.expanded().css("min-width:0")
             }.key("preview-$index").fillWidth().fixed().css("border-left:2px solid var(--input);padding-left:8px")
         }
         val label = if (open) "收起回复" else "展开 ${item.TotalReplies} 条回复"
@@ -210,7 +227,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
         VStack(14) {
             for ((n, reply) in thread.rows.withIndex()) {
                 VStack(4) {
-                    byline(reply, true)
+                    byline(reply, "reply-avatar-$index-$n", true)
                     content(reply, "reply-body-$index-$n")
                 }.fillWidth().fixed().key("reply-$index-$n")
             }

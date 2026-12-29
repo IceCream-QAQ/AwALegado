@@ -48,7 +48,7 @@ class Voices(BaseHTTPRequestHandler):
             if self.path.startswith("/broken"):
                 data = b"not a picture"
             else:
-                image = "Paper.png" if self.path == "/custom.png" else "awalegado.png"
+                image = "Paper.png" if self.path in ("/custom.png", "/reply.png") else "awalegado.png"
                 data = (ROOT / "assets" / image).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
@@ -141,20 +141,23 @@ def verify(binary, out, size, voices, native_audio):
            "AWALEGADO_TEST_REVIEWS": "1" if reviews else "0"}
     subprocess.run([binary, "--check-local", str(out / "live"), *size], check=True, timeout=90,
                    env={**env, "AWALEGADO_TEST_KEY": key})
-    def verify_images():
+    def verify_images(with_reviews):
         assert "/unused.png" not in voices.images and not voices.leaked, voices.images
-        for path in ["/custom.png", "/broken.png", "/source.png"]:
+        for path in ["/custom.png", "/broken.png", "/source.png"] + (["/avatar.png", "/reply.png", "/broken-avatar.png"] if with_reviews else []):
             assert path in voices.images, (path, voices.images)
+        # The same avatar appears in paragraph and chapter lists.
+        if with_reviews:
+            assert voices.images.count("/avatar.png") == 1, voices.images
         voices.images.clear()
-    verify_images()
+    verify_images(reviews)
     if marks:
         assert len(request("/api/shelf/1/bookmarks", headers=bearer)) == 1
         assert request("/api/shelf/1/highlights", headers=bearer)[0]["note"] == "窗前"
     subprocess.run([binary, "--check-account", str(out / "account"), *size], check=True, timeout=90,
                    env={**env, "AWALEGADO_TEST_USER": credentials["username"],
                         "AWALEGADO_TEST_PASSWORD": credentials["password"]})
-    verify_images()
-    print("PASS custom and fallback covers, no forwarded app credentials")
+    verify_images(True)
+    print("PASS custom and fallback covers, anonymous and proxied avatars, no forwarded app credentials")
     expected = ["/comment.wav", "/preview.wav", "/reply.wav", "/reply.wav"]
     expected += ["/chapter.wav"] * (3 if native_audio else 5)
     assert not voices.leaked and voices.requests == expected * (2 if reviews else 1), voices.requests
