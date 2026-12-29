@@ -46,7 +46,7 @@ internal class Reading(
     private var loading by state(false)
     private var leaving by state(false)
     private val compact get() = viewport.compact
-    private var pinnedToc by state(true)
+    private var pinnedToc by state(settings.PinnedToc)
     private var compactToc by state(false)
     private var showType by state(false)
     private val papers = PaperChoice(settings.Store)
@@ -56,9 +56,7 @@ internal class Reading(
     private var volumeTurn by state(settings.Volume)
     private var phonePortrait by state(settings.Portrait)
     private val paged get() = turnMode != "vertical"
-    private var showToc: Boolean
-        get() = if (viewport.dockToc) pinnedToc else compactToc
-        set(value) { if (viewport.dockToc) pinnedToc = value else compactToc = value }
+    private val showToc get() = if (viewport.dockToc) pinnedToc else compactToc
     private val tocVisible get() = showToc && (!discussion.visible || viewport.bothPanels || sheetVisible)
     private val floatingPanel get() = sheetVisible || notes.visible || showType
     private val covered get() = (tocVisible && !viewport.dockToc) || floatingPanel
@@ -518,12 +516,15 @@ internal class Reading(
         loading = false
     }
 
-    private fun toggleToc() {
-        val visible = tocVisible
+    private fun toggleToc(remember: Boolean = true) {
+        val opening = !tocVisible
         showType = false
         if (!viewport.bothPanels) discussion.close()
-        showToc = !visible
-        if (showToc) { needle = ""; tocPage = page.Index / tocSize }
+        if (viewport.dockToc) {
+            pinnedToc = opening
+            if (remember && !settings.SavePinnedToc(opening)) problem = "目录栏设置只在当前会话有效。"
+        } else compactToc = opening
+        if (opening) { needle = ""; tocPage = page.Index / tocSize }
         locatePage(true)
     }
 
@@ -542,7 +543,7 @@ internal class Reading(
         if (sheetVisible || notes.visible || discussion.pictures.viewing) return
         // A docked directory stays mounted but is inert while settings is open.
         showType = false
-        if (!tocVisible) toggleToc()
+        if (!tocVisible) toggleToc(remember = false)
         Root?.RequestAfterLayout { if (IsMounted && !floatingPanel) filter.Current?.Focus() }
     }
 

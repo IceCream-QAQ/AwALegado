@@ -14,6 +14,7 @@ import AwAUI.Platform.ScrollPhase
 import AwAUI.Platform.KeyModifiers
 import AwAUI.Platform.MemorySecureStorage
 import Legado.LoginStore
+import Legado.Paging.ReadingSettings
 import Legado.Verification.PlatformLoginStore
 import System.Threading.CancellationToken
 import AwAUI.UI.Shortcuts
@@ -126,6 +127,10 @@ private fun preview(args: Array<String>) {
         }
         fun showToc() {
             if (find("chapters") == null) click("toc")
+        }
+        fun savedToc(): Boolean {
+            val store = checkNotNull(app.readingOptions().Store)
+            return ReadingSettings().apply { Load(store, false) }.PinnedToc
         }
         fun jumpTo(index: Int) {
             showToc()
@@ -634,10 +639,21 @@ private fun preview(args: Array<String>) {
             check(host.Root.Selection.GetHighlights(prose).Count == 1)
             saveFrame(host, "$prefix-highlight.png")
             if (!live) {
+                val docked = find("chapters") != null
+                check(savedToc())
+                click("toc")
+                if (!docked) click("close-toc")
+                check(find("chapters") == null && savedToc() == !docked)
                 click("back")
                 waitFor("shelf")
                 click("continue")
                 waitFor("article")
+                check(find("chapters") == null) { "Reopening the book restored a hidden directory" }
+                if (docked) {
+                    click("toc")
+                    check(find("chapters") != null && savedToc())
+                }
+                println("PASS directory preference after closing and reopening, docked=$docked")
                 click("bookmarks")
                 click("marks-tab-3")
                 waitFor("mark-0", "窗前")
@@ -817,7 +833,8 @@ private fun preview(args: Array<String>) {
         click("larger")
         primary(PhysicalKey.Digit0)
         waitFor("size", "20")
-        if (find("chapters") != null) click("toc")
+        val hadSidebar = find("chapters") != null
+        if (hadSidebar) click("toc")
         check(find("chapter-search") == null)
         checkNotNull(find("article")).Focus()
         primary(PhysicalKey.KeyF)
@@ -825,6 +842,10 @@ private fun preview(args: Array<String>) {
         check(find("chapter-search")?.IsFocused == true)
         window.TypeKey(PhysicalKey.Escape)
         pump()
+        if (hadSidebar) {
+            check(!savedToc()) { "Find changed the saved sidebar preference" }
+            click("toc")
+        }
         click("next")
         waitFor("chapter-heading", if (live) "夜航" else "第二章")
         click("prev")

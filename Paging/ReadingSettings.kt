@@ -22,6 +22,8 @@ class ReadingSettings {
         private set
     var Portrait = true
         private set
+    var PinnedToc = true
+        private set
     val Paged get() = Mode != "vertical"
     val HasButtons get() = Buttons != null
 
@@ -38,7 +40,19 @@ class ReadingSettings {
             Tap = db.GetBool("AwALegado.tapTurn", true)
             Volume = db.GetBool("AwALegado.volumeTurn", false)
             Portrait = db.GetBool("AwALegado.phonePortrait", true)
+            PinnedToc = db.GetBool("AwALegado.pinnedToc", true)
         } catch (_: Exception) { /* Keep session defaults if preferences are unavailable. */ }
+    }
+
+    fun SavePinnedToc(visible: Boolean): Boolean {
+        PinnedToc = visible
+        val db = Store ?: return false
+        if (!db.IsSupported) return false
+        return try {
+            db.SetBool("AwALegado.pinnedToc", visible)
+            db.Flush()
+            true
+        } catch (_: Exception) { false }
     }
 
     fun Save(mode: String, tap: Boolean, volume: Boolean, portrait: Boolean = Portrait): Boolean {
