@@ -107,7 +107,9 @@ internal suspend fun notebooks() {
         check(local.Import("副本.txt", MemoryStream(content), ct).DurChapterPos == 7234)
         val after = LocalLibrary(NativeStorage(dir.FullName))
         check(after.Shelf(ct).single().DurChapterIndex == 1)
-        val e = after.Import("example.epub", epub(), ct)
+        // ZIP entry timestamps can change between calls. Reimport the exact same bytes.
+        val archive = epub().ToArray()
+        val e = after.Import("example.epub", MemoryStream(archive), ct)
         check(e.Name == "湖心" && e.Author == "甲" && e.TotalChapterNum == 2)
         val first = after.Read(e.Id, 0, ct)
         check(first.Title == "第一章" && first.Content == "湖 & 山" && first.Next == 1)
@@ -115,7 +117,7 @@ internal suspend fun notebooks() {
         val pinned = privateNotes.Save(e, false, MarkText().apply { Note = "重读" })
         after.Remove(e.Id)
         check(after.Shelf(ct).size == 1)
-        val reimport = after.Import("another.epub", epub(), ct)
+        val reimport = after.Import("another.epub", MemoryStream(archive), ct)
         check(reimport.Id == e.Id && privateNotes.Read(e.Id).Id == pinned.Id)
         check(privateNotes.Read(e.Id).Items.single().Value.Note == "重读")
         rejected { after.Import("empty.txt", MemoryStream(), ct) }
