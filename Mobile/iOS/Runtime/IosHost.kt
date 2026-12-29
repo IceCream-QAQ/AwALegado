@@ -30,7 +30,14 @@ class IosHost {
                 settings.Store = JsonFilePreferencesStore(Path.Combine(dir, "reader.json"))
                 home.LibraryStorage = Legado.NativeStorage(Path.Combine(dir, "AwALegado"))
             }
-            (context.Platform as? IosPlatform)?.CurrentWindow?.View?.let { attachBackGesture(it, home) }
+            val window = (context.Platform as? IosPlatform)?.CurrentWindow
+            if (window != null) {
+                if (UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Phone &&
+                    !NSProcessInfo.ProcessInfo.IsiOSApplicationOnMac) {
+                    settings.Orientation = PhoneController().install(window.NativeWindow)
+                }
+                attachBackGesture(window.View, home)
+            }
             home
         }
     }

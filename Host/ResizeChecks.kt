@@ -8,6 +8,8 @@ import AwAUI.Headless.HeadlessWindow
 import AwAUI.Platform.*
 import AwAUI.UI.UIHost
 import AwAUI.UI.Element
+import Legado.Paging.ReadingOrientation
+import Legado.Paging.ReadingSettings
 import System.TimeSpan
 import awaui.kotlin.hosting.saveFrame
 import kotlin.clr.byref
@@ -37,6 +39,7 @@ internal class ResizeChecks(
     private val prefix: String, private val pump: () -> Unit
 ) {
     private val original = window.ClientSize
+    private val rotations = mutableListOf<Boolean>()
     private var timestamp = 0
     private fun get(id: String) = checkNotNull(locate(host.Root.RootElement, id)) { "Missing $id" }
 
@@ -357,6 +360,60 @@ internal class ResizeChecks(
         println("PASS reading palettes, day/night recall, touch targets and unchanged position")
     }
 
+    fun preparePhone(app: Home) {
+        val policy = ReadingOrientation { rotations.add(it) }
+        app.readingOptions().Orientation = policy
+        policy.UpdateScreen(844.0, 390.0, true)
+        check(rotations.isEmpty()) { "Shelf requested portrait" }
+    }
+
+    fun phoneReading(app: Home) {
+        val settings = app.readingOptions()
+        val policy = checkNotNull(settings.Orientation)
+        val store = checkNotNull(settings.Store)
+        check(settings.Portrait && rotations == listOf(true))
+        policy.UpdateScreen(390.0, 844.0, true)
+        check(rotations.size == 1) { "Rotating a phone reissued its portrait request" }
+        policy.UpdateScreen(600.0, 1200.0, true)
+        policy.UpdateScreen(740.0, 840.0, true)
+        policy.UpdateScreen(480.0, 700.0, true)
+        policy.UpdateScreen(390.0, 844.0, false)
+        check(rotations == listOf(true, false))
+        policy.UpdateScreen(320.0, 512.0, true)
+        check(rotations.last())
+        policy.UpdateScreen(320.0, 512.0, false)
+        check(!rotations.last())
+        policy.UpdateScreen(390.0, 844.0, true)
+        resize(Size(390f, 844f), Thickness(0.0, 47.0, 0.0, 34.0))
+        tap("typeset")
+        visible("phone-portrait")
+        check(get("phone-portrait").GetAttribute("aria-checked") == "true")
+        saveFrame(host, "$prefix-phone-portrait.png")
+        tap("phone-portrait")
+        check(get("phone-portrait").GetAttribute("aria-checked") == "false")
+        check(!rotations.last() && !settings.Portrait)
+        check(!ReadingSettings().apply { Load(store, false) }.Portrait)
+        resize(Size(844f, 390f), Thickness(47.0, 0.0, 47.0, 21.0))
+        policy.UpdateScreen(844.0, 390.0, true)
+        check(!rotations.last())
+        visible("phone-portrait")
+        saveFrame(host, "$prefix-phone-rotation.png")
+        visible("volume-turn")
+        check(checkNotNull(get("settings-panel").ScrollController).MaxOffset.Y < 1f)
+        tap("phone-portrait")
+        check(rotations.last() && ReadingSettings().apply { Load(store, false) }.Portrait)
+        tap("close-settings")
+        rotations.clear()
+        resize(original)
+    }
+
+    fun returnedToShelf(app: Home) {
+        // The notebook check returned to the shelf and reopened the book once.
+        check(rotations == listOf(false, true, false)) { "Reader orientation changes: $rotations" }
+        app.readingOptions().Orientation = null
+        println("PASS reader-only portrait preference, rotation, folding, split screen and shelf restoration")
+    }
+
     fun pageTurns() {
         val article = get("article")
         val scroll = checkNotNull(article.ScrollController)
@@ -380,6 +437,7 @@ internal class ResizeChecks(
         }
         tap("typeset")
         visible("tap-turn")
+        check(locate(host.Root.RootElement, "phone-portrait") == null)
         saveFrame(host, "$prefix-settings.png")
         tap("tap-turn")
         tap("turn-curl")

@@ -12,12 +12,15 @@ interface IVolumeButtons {
 
 class ReadingSettings {
     var Buttons: IVolumeButtons? = null
+    var Orientation: ReadingOrientation? = null
     var Store: PreferencesStore? = null
     var Mode = "vertical"
         private set
     var Tap = true
         private set
     var Volume = false
+        private set
+    var Portrait = true
         private set
     val Paged get() = Mode != "vertical"
     val HasButtons get() = Buttons != null
@@ -34,19 +37,22 @@ class ReadingSettings {
             Mode = normalize(db.GetString("AwALegado.pageTurn", ""))
             Tap = db.GetBool("AwALegado.tapTurn", true)
             Volume = db.GetBool("AwALegado.volumeTurn", false)
+            Portrait = db.GetBool("AwALegado.phonePortrait", true)
         } catch (_: Exception) { /* Keep session defaults if preferences are unavailable. */ }
     }
 
-    fun Save(mode: String, tap: Boolean, volume: Boolean): Boolean {
+    fun Save(mode: String, tap: Boolean, volume: Boolean, portrait: Boolean = Portrait): Boolean {
         Mode = normalize(mode)
         Tap = tap
         Volume = volume
+        Portrait = portrait
         val db = Store ?: return false
         if (!db.IsSupported) return false
         return try {
             db.SetString("AwALegado.pageTurn", Mode)
             db.SetBool("AwALegado.tapTurn", Tap)
             db.SetBool("AwALegado.volumeTurn", Volume)
+            db.SetBool("AwALegado.phonePortrait", Portrait)
             db.Flush()
             true
         } catch (_: Exception) { false }

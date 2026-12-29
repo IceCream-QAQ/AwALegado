@@ -1,5 +1,7 @@
 package awalegado.mobile
 
+import Android.Content.PM.ScreenOrientation
+import Android.Content.Res.Configuration
 import Android.Views.KeyEvent
 import Android.Views.KeyEventActions
 import Android.Views.Keycode
@@ -13,6 +15,7 @@ import AwAUI.UI.*
 import AwAUI.WebView.WebViewRegistry
 import AwAUI.WebView.Android.AndroidWebViewBackend
 import Legado.Paging.IVolumeButtons
+import Legado.Paging.ReadingOrientation
 import System.Func2
 import System.IO.Path
 import awalegado.Home
@@ -25,6 +28,48 @@ abstract class ReaderActivity : AwAUIActivity(), IVolumeButtons {
     private var home: Home? = null
     private var stopBack: (() -> Unit)? = null
     private var renderingSurface: Surface? = null
+    private var previousOrientation = ScreenOrientation.Unspecified
+    private val orientation = ReadingOrientation { locked ->
+        if (!IsFinishing && !IsDestroyed) {
+            if (locked) previousOrientation = RequestedOrientation
+            val target = if (locked) ScreenOrientation.Portrait else previousOrientation
+            if (RequestedOrientation != target) RequestedOrientation = target
+        }
+    }
+
+    private fun updateScreen(multiWindow: Boolean = IsInMultiWindowMode) {
+        val resources = Resources ?: return
+        val metrics = resources.DisplayMetrics ?: return
+        val density = metrics.Density.toDouble()
+        if (density <= 0.0) return
+        // MaximumWindowMetrics follows the active foldable display, without
+        // subtracting the IME or system bars from a resized activity.
+        val smallest = resources.Configuration?.SmallestScreenWidthDp ?: 0
+        val fullscreen = !multiWindow && smallest < ReadingOrientation.TabletWidth
+        if (System.OperatingSystem.IsAndroidVersionAtLeast(30)) {
+            val bounds = WindowManager?.MaximumWindowMetrics?.Bounds ?: return
+            orientation.UpdateScreen(bounds.Width() / density, bounds.Height() / density, fullscreen)
+        } else {
+            val size = Android.Graphics.Point()
+            WindowManager?.DefaultDisplay?.GetRealSize(size)
+            orientation.UpdateScreen(size.X / density, size.Y / density, fullscreen)
+        }
+    }
+
+    override fun OnConfigurationChanged(newConfig: Configuration) {
+        super.OnConfigurationChanged(newConfig)
+        updateScreen()
+    }
+
+    override fun OnMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
+        super.OnMultiWindowModeChanged(isInMultiWindowMode)
+        updateScreen(isInMultiWindowMode)
+    }
+
+    override fun OnResume() {
+        super.OnResume()
+        updateScreen()
+    }
 
     override fun Configure(builder: AndroidAppBuilder) {
         MediaRegistry.RegisterDefault(AndroidMediaBackend(ApplicationContext ?: this))
@@ -54,6 +99,8 @@ abstract class ReaderActivity : AwAUIActivity(), IVolumeButtons {
         home = app
         val settings = app.readingOptions()
         settings.Buttons = this
+        settings.Orientation = orientation
+        updateScreen()
         FilesDir?.AbsolutePath?.let {
             settings.Store = JsonFilePreferencesStore(Path.Combine(it, "reader.json"))
             app.LibraryStorage = AndroidLibraryStorage(it)

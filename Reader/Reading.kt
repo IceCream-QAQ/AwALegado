@@ -54,6 +54,7 @@ internal class Reading(
     private var turnMode by state(settings.Mode)
     private var tapTurn by state(settings.Tap)
     private var volumeTurn by state(settings.Volume)
+    private var phonePortrait by state(settings.Portrait)
     private val paged get() = turnMode != "vertical"
     private var showToc: Boolean
         get() = if (viewport.dockToc) pinnedToc else compactToc
@@ -95,6 +96,7 @@ internal class Reading(
 
     override fun onDisappear() {
         releaseLayout()
+        settings.Orientation?.Request(false)
         notes.close()
         reviewSheet.Dispose()
         turns.Dispose()
@@ -154,6 +156,7 @@ internal class Reading(
             }
         }
         releaseLayout = { listener.close(); pictures.close(); selectionChange.close() }
+        settings.Orientation?.Request(phonePortrait)
         locatePage(true)
         if (book.DurChapterIndex != page.Index || (session.IsSample && !book.Started)) record(0, true)
         else showPosition()
@@ -308,12 +311,15 @@ internal class Reading(
         else changePaper(papers.opposite())
     }
 
-    private fun configureTurns(mode: String = turnMode, tap: Boolean = tapTurn, volume: Boolean = volumeTurn) {
+    private fun configureTurns(mode: String = turnMode, tap: Boolean = tapTurn, volume: Boolean = volumeTurn,
+                               portrait: Boolean = phonePortrait) {
         val changed = mode != turnMode
-        if (!settings.Save(mode, tap, volume)) problem = "本次翻页设置只在当前会话有效。"
+        if (!settings.Save(mode, tap, volume, portrait)) problem = "本次阅读设置只在当前会话有效。"
         turnMode = settings.Mode
         tapTurn = settings.Tap
         volumeTurn = settings.Volume
+        phonePortrait = settings.Portrait
+        settings.Orientation?.Request(phonePortrait)
         if (changed) {
             scroll.Stop()
             locatePage(false)
@@ -649,6 +655,8 @@ internal class Reading(
 
     private fun UiScope.settingsWindow() {
         val landscape = compact && viewport.width >= 680 && viewport.height < 500
+        val portraitSwitch = settings.Orientation != null
+        val tight = portraitSwitch && (landscape || viewport.height < 650)
         val panelWidth = if (landscape) 740 else 384
         val inset = if (viewport.width < 350) 10 else 16
         val panelHeight = when {
@@ -656,6 +664,10 @@ internal class Reading(
             !compact -> 414
             System.OperatingSystem.IsIOS() -> 540
             else -> 516
+        } + when {
+            !portraitSwitch -> 0
+            tight -> 18
+            else -> 64
         }
         VStack {
             Button("") { toggleSettings() }.id("dismiss-settings").accessibilityLabel("关闭阅读设置")
@@ -680,7 +692,7 @@ internal class Reading(
                     VStack {}.height(1).fillWidth().classes("rule").fixed().css("margin-top:8px")
                     turnSwitches()
                 }
-            }.id("settings-panel").classes("settingsPanel").fixed().fillWidth()
+            }.id("settings-panel").classes(if (tight) "settingsPanel tightSwitches" else "settingsPanel").fixed().fillWidth()
                 .height(panelHeight)
                 .css("max-height:100%;max-width:${panelWidth}px;padding:8px ${inset}px 12px")
                 .configureElement { it.Role = Role.Dialog; it.AriaLabel = "阅读设置" }
@@ -705,6 +717,11 @@ internal class Reading(
     }
 
     private fun UiScope.turnSwitches() {
+        if (settings.Orientation != null) {
+            turnSwitch("phone-portrait", "手机阅读时锁定竖屏", "仅窄长屏生效，返回书架后解除", phonePortrait, true) {
+                configureTurns(portrait = !phonePortrait)
+            }
+        }
         turnSwitch("tap-turn", "点击屏幕翻页", "点左侧上一页，点右侧下一页", tapTurn, true) {
             configureTurns(tap = !tapTurn)
         }
@@ -744,7 +761,7 @@ internal class Reading(
         }.id(id).classes("turnOption").fillWidth().disabled { !available }
             .accessibilityLabel(title).configureElement {
                 it.Role = Role.Switch
-                it.Attributes["aria-checked"] = enabled.toString()
+                it.Attributes["aria-checked"] = if (enabled) "true" else "false"
             }
     }
 

@@ -164,6 +164,7 @@ button:disabled { opacity:0.38; cursor:default; }
 .turnChoice { height:68px; color:var(--secondary); border:1px solid var(--line); border-radius:10px; }
 .turnChoice.selected { color:var(--foreground); background-color:var(--soft); border:1.5px solid var(--foreground); }
 .turnOption { height:auto; min-height:60px; padding:10px 0; text-align:left; }
+.tightSwitches .turnOption { min-height:44px; padding:0; }
 .switchTrack { height:24px; width:40px; padding:3px; border-radius:12px; background-color:#aaa; align-items:center; }
 .switchTrack.checked { background-color:var(--primary); justify-content:flex-end; }
 .switchKnob { background-color:#fff; box-shadow:0 1px 3px #00000030; }
