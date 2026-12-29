@@ -131,7 +131,7 @@
       "awalegado.core": {
         "type": "Project",
         "dependencies": {
-          "AwALegado.Wire": "[0.7.0, )",
+          "AwALegado.Wire": "[0.8.0, )",
           "DotKt.Stdlib": "[0.9.37, )"
         }
       },
@@ -144,7 +144,7 @@
       "awalegado.wire": {
         "type": "Project",
         "dependencies": {
-          "AwALegado.Models": "[0.7.0, )"
+          "AwALegado.Models": "[0.8.0, )"
         }
       }
     },
