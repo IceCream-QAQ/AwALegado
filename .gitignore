@@ -11,4 +11,9 @@ __pycache__/
 *.keystore
 *.jks
 *.p12
+*.pfx
+*.p12.b64
+*.jks.b64
+*.keystore.b64
+*.idsig
 *.mobileprovision

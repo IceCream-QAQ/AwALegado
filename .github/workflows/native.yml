@@ -183,9 +183,48 @@ jobs:
           if-no-files-found: error
           archive: false
 
-  release:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+  sign-android:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.created
     needs: [version, package, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-release
+    outputs:
+      certificate: ${{ steps.sign.outputs.certificate }}
+      apk_sha256: ${{ steps.sign.outputs.apk_sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v8
+        with:
+          name: AwALegado-android-arm64-debug.apk
+          path: ${{ runner.temp }}/android-input
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Sign and verify Android APK
+        id: sign
+        env:
+          AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
+          AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: python3 scripts/sign_android.py "$RUNNER_TEMP/android-input" "$RUNNER_TEMP/signed"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/signed/AwALegado-android-arm64-release.apk
+          if-no-files-found: error
+          archive: false
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.created
+    needs: [version, package, linux, sign-android]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -197,6 +236,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
+          pattern: '!AwALegado-android-arm64-debug.apk'
           path: ${{ runner.temp }}/packages
           merge-multiple: true
           skip-decompress: true
@@ -205,6 +245,8 @@ jobs:
         env:
           AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
           AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
+          ANDROID_CERT_SHA256: ${{ needs.sign-android.outputs.certificate }}
+          ANDROID_APK_SHA256: ${{ needs.sign-android.outputs.apk_sha256 }}
         run: python3 scripts/release.py "$RUNNER_TEMP/packages" "$RUNNER_TEMP/notes.md"
       - name: Publish the verified tag and assets
         env:

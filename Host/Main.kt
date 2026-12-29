@@ -15,6 +15,7 @@ import Legado.Verification.PlatformLoginStore
 import System.Threading.CancellationToken
 import AwAUI.UI.Shortcuts
 import AwAUI.UI.InputElement
+import AwAUI.UI.ImageElement
 import System.OperatingSystem
 import System.Runtime.InteropServices.RuntimeInformation
 import AwAUI.UI.AppTheme
@@ -347,6 +348,19 @@ private fun preview(args: Array<String>) {
             println("PASS short chapters, volume skip, bounded chapter history, failed read-ahead and retry")
         }
         fun checkReviews() {
+            fun picture(id: String, emoji: Boolean = false) {
+                for (i in 0..500) {
+                    pump()
+                    val image = find(id) as? ImageElement ?: continue
+                    if (image.Content?.Bitmap == null) continue
+                    val rect = image.GetBoundingClientRect()
+                    if (rect.Width > 0 && rect.Height > 0 && (if (emoji) rect.Width <= 24 else rect.Width > 48))
+                        return
+                }
+                val list = checkNotNull(find("review-list"))
+                saveFrame(host, "$prefix-picture-error.png")
+                error("Missing decoded comment image $id, offset=${list.ScrollController.OffsetY}, first=${find("comment-body-0")?.GetBoundingClientRect()}")
+            }
             waitFor("review-2")
             check(find("review--1") != null && find("review--2") != null)
             if (jwt) check(find("review--3") != null)
@@ -354,26 +368,110 @@ private fun preview(args: Array<String>) {
             waitFor("comment-body-0", if (jwt) "比喻" else "猫")
             waitFor("review-more")
             waitForReviews(host, false) { pump() }
+            if (jwt) {
+                picture("comment-body-0-img-1")
+                picture("preview-0-img-1", true)
+                picture("comment-body-1-img-0")
+                click("comment-body-0-img-1-open")
+                waitFor("picture-viewer")
+                val before = window.SafeAreaInsets
+                window.SendSafeArea(AwAUI.Platform.Thickness(26.0, 47.0, 26.0, 34.0))
+                repeat(4) { pump() }
+                val close = checkNotNull(find("close-picture")).BoundingRect
+                saveFrame(host, "$prefix-picture-safe.png")
+                check(close.Top >= 47f && close.Right <= window.ClientSize.Width - 26f) {
+                    "Picture close button outside safe area: $close"
+                }
+                window.SendSafeArea(before)
+                repeat(4) { pump() }
+                saveFrame(host, "$prefix-picture.png")
+                systemBack()
+                check(find("picture-viewer") == null && find("reviews") != null)
+            }
             saveFrame(host, "$prefix-comments.png")
+            val originalList = checkNotNull(find("review-list"))
+            val originalComment = checkNotNull(find("comment-body-0"))
+            val buttonOnScreen = checkNotNull(find("replies-0")).BoundingRect.Center.Y < originalList.BoundingRect.Bottom
             click("replies-0")
-            waitFor("comment-body-1", if (jwt) "那艘船" else "伏笔")
-            check(find("comment-body-2") == null)
-            saveFrame(host, "$prefix-replies.png")
-            host.Root.FocusManager.ClearFocus()
-            systemBack()
-            waitFor("review-title", "第 2 段")
-            check(find("review-back") == null && find("review-more") != null)
+            if (jwt) click("replies-1")
+            waitFor("reply-body-0-1", if (jwt) "那艘船" else "伏笔")
+            check(find("review-list") === originalList && find("comment-body-0") === originalComment)
+            check(find("review-title")?.TextContent == "第 2 段" && find("switch--1") != null)
+            check(find("comment-body-1") != null && find("reply-body-0-2") == null)
+            check(find("replies-0")?.GetAttribute("aria-expanded") == "true")
+            if (jwt) {
+                waitFor("reply-body-1-0", "第二组")
+                if (buttonOnScreen && originalList.BoundingRect.Height > 200f) {
+                    val first = checkNotNull(find("reply-body-0-0")).BoundingRect
+                    check(first.Bottom <= originalList.BoundingRect.Bottom + 1f) { "First reply hidden at $first" }
+                }
+                picture("comment-body-0-img-1")
+                picture("reply-body-0-0-img-1", true)
+                picture("reply-body-0-1-img-1")
+                click("reply-body-0-1-img-1-open")
+                waitFor("picture-viewer")
+                click("dismiss-picture")
+                check(find("picture-viewer") == null && find("reply-list-0") != null)
+                click("reply-more-0")
+            }
             click("review-more")
             waitFor("comment-body-2", if (jwt) "第二页" else "手写信")
             waitFor("comments-end")
+            if (jwt) {
+                waitFor("reply-body-0-2", "第二页回复")
+                check(find("reply-more-0") == null && find("reply-body-0-3") == null)
+                systemBack()
+                check(find("reply-list-1") == null && find("reply-list-0") != null)
+                val scroll = originalList.ScrollController
+                val top = checkNotNull(find("replies-0")).BoundingRect.Top
+                scroll.JumpTo(0.0, scroll.OffsetY + (top - originalList.BoundingRect.Top) - 30.0)
+                repeat(3) { pump() }
+            }
+            saveFrame(host, "$prefix-replies.png")
+            host.Root.FocusManager.ClearFocus()
+            systemBack()
+            check(find("review-list") === originalList && find("reply-list-0") == null)
+            check(find("comment-body-2") != null && find("replies-0")?.GetAttribute("aria-expanded") == "false")
+            click("replies-0")
+            check(find(if (jwt) "reply-body-0-2" else "reply-body-0-1") != null)
+            click("replies-0")
+            check(find("reply-list-0") == null)
+            if (jwt) {
+                val list = checkNotNull(find("review-list")?.ScrollController)
+                list.JumpTo(0.0, list.MaxOffset.Y.toDouble())
+                waitFor("comment-body-2-img-1-retry")
+                click("comment-body-2-img-1-retry")
+                waitFor("comment-body-2-img-1-retry")
+            }
             click("switch--1")
             waitFor("review-title", "章评")
             waitFor("comment-body-0")
+            if (jwt) picture("comment-body-0-img-1")
             saveFrame(host, "$prefix-chapter-comments.png")
+            click("replies-0")
+            waitFor("reply-body-0-1")
+            check(find("review-title")?.TextContent == "章评")
+            if (jwt) {
+                click("replies-1")
+                waitFor("reply-retry-1")
+                click("reply-retry-1")
+                waitFor("reply-retry-1")
+                check(find("reply-body-0-1") != null && find("review-more") != null && find("comment-error") == null)
+            }
             click("switch--2")
             waitFor("review-title", "章末")
             waitFor("comment-body-0")
+            check(find("reply-list-0") == null)
             if (jwt) {
+                picture("comment-body-0-img-0")
+                val list = checkNotNull(find("review-list")?.ScrollController)
+                check(list.OffsetY < 1.0) { "New comment list opened at ${list.OffsetY}" }
+                list.JumpTo(0.0, list.MaxOffset.Y.toDouble())
+                repeat(4) { pump() }
+                check(find("comment-body-0-img-0") == null)
+                list.JumpTo(0.0, 0.0)
+                picture("comment-body-0-img-0")
+                println("PASS review images, emoji, preview, back, retry and offscreen unloading")
                 click("switch--3")
                 waitFor("review-title", "作家说")
                 waitFor("comment-body-0")
@@ -389,7 +487,7 @@ private fun preview(args: Array<String>) {
             if (jwt) check(find("review-2") == null)
             click("prev")
             waitFor("review-2")
-            println("PASS paragraph, chapter, end notes, pagination, replies and chapter switch")
+            println("PASS paragraph, chapter, end notes, inline replies, independent pagination and chapter switch")
         }
         click("connect")
         waitFor("error")

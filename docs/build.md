@@ -10,14 +10,14 @@
 | Linux amd64 | ubuntu-24.04 | 4 个 AppImage、3 个 RPM、1 个 DEB |
 | Linux aarch64 | ubuntu-24.04-arm | 4 个 AppImage、3 个 RPM、1 个 DEB |
 | osx-arm64 | macos-15 | AwALegado-macos-arm64.dmg、AwALegado-macos-arm64.app.tar |
-| android-arm64 | ubuntu-24.04 | AwALegado-android-arm64-debug.apk |
+| android-arm64 | ubuntu-24.04 | 开发构建为 AwALegado-android-arm64-debug.apk，Release 为 AwALegado-android-arm64-release.apk |
 | ios-arm64 | macos-15 | AwALegado-ios-arm64-unsigned.ipa |
 
 共 12 个构建任务，全部成功后提供 21 个文件，其中 Linux 占 16 个。用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 计算下载文件的摘要，与 Release 附件 `SHA256SUMS` 中同名文件的记录对照。
 
 ## 标签发版
 
-将需要发布的提交推送到 `master` 后，在该提交上创建并推送一个新标签。以下以正式版 `v0.6.0` 为例。
+首次发版前先配置 [Android 发布签名](#android-发布签名)。将需要发布的提交推送到 `master` 后，在该提交上创建并推送一个新标签。以下以正式版 `v0.6.0` 为例。
 
 ```sh
 git tag -a v0.6.0 -m "AwALegado v0.6.0"
@@ -34,12 +34,52 @@ git push origin v0.6.0
 
 本地运行 `python3 -m unittest discover -s Tests -p 'test_release.py' -v` 可在临时仓库中验证发版规则。直接调用打包脚本时默认沿用 `Directory.Build.props`，也可同时设置 `AWALEGADO_VERSION`（去掉 `v`）和 `AWALEGADO_BUILD`，复现指定版本。
 
+## Android 发布签名
+
+执行 `master` 构建、手动运行或本地打包时，Android 使用 Release 优化和临时调试证书。推送正式版、Beta 或 RC 标签时，12 个构建任务成功后才启动独立的 `sign-android` 任务。它在新运行器上使用 [apksigner](https://developer.android.com/tools/apksigner) 替换已有签名，保留经过测试的应用内容。只有该任务的签名步骤会收到密钥和密码。发布任务只接收已验证的 APK、公开证书指纹和文件摘要。
+
+### 首次配置
+
+1. 为项目准备专用的 PKCS#12 密钥库，只放一把私钥，私钥与密钥库共用一个强密码。已有正式版本时必须沿用原密钥。首次创建可使用下面的命令，在受信任设备的仓库外目录中执行，按提示输入密码。将加密密钥库和密码分开备份，确认备份可恢复。丢失密钥会影响已安装版本的[后续更新](https://developer.android.com/studio/publish/app-signing)。
+
+   ```sh
+   umask 077
+   keytool -genkeypair -storetype PKCS12 -keystore awalegado.p12 \
+     -alias awalegado -keyalg RSA -keysize 3072 -validity 10000 \
+     -dname "CN=AwALegado"
+   keytool -list -v -keystore awalegado.p12 -alias awalegado
+   ```
+
+2. 在仓库 Settings → Environments 创建 `android-release`。在 Deployment branches and tags 中仅允许类型为 Tag 的 `v*`，并通过仓库规则限制发布标签的创建和修改权限。需要人工复核时可配置 Required reviewers。切勿将此密钥配置为普通分支也能读取的仓库级 Secret。详见 [GitHub 环境保护规则](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)。
+3. 在该环境中设置下表的两项 Secret 和一项 Variable。指纹取自上一步 `keytool` 输出的证书 SHA-256，允许带冒号。不要使用 APK 或密钥库文件的 SHA-256。
+
+| 类型 | 名称 | 内容 |
+| --- | --- | --- |
+| Secret | `ANDROID_KEYSTORE_BASE64` | PKCS#12 文件的单行 Base64 编码 |
+| Secret | `ANDROID_KEYSTORE_PASSWORD` | 密钥库密码 |
+| Variable | `ANDROID_CERT_SHA256` | 预期的公开签名证书指纹 |
+
+也可以在密钥库所在目录通过 GitHub CLI 配置。先确认目标仓库和环境，密码在交互提示中输入。Base64 编码的密钥库仍是敏感数据，请勿将其写入仓库、聊天或日志。
+
+```sh
+repo=IceCream-QAQ/AwALegado
+base64 < awalegado.p12 | tr -d '\r\n' | gh secret set ANDROID_KEYSTORE_BASE64 --repo "$repo" --env android-release
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo "$repo" --env android-release
+gh variable set ANDROID_CERT_SHA256 --repo "$repo" --env android-release
+```
+
+### 校验和升级
+
+签名任务要求 Android SDK Build Tools 35 或更高版本。脚本核对包名、版本名、构建号和不可调试标记，验证签名、单一证书指纹及 16 KiB 对齐。密钥库只在临时目录中还原。缺少配置或验证失败时停止发版，绝不回退到调试签名。补齐配置后可从 Actions 重跑失败的任务。
+
+Release 只包含 `-release.apk`。安装前可用 `apksigner verify --verbose --print-certs AwALegado-android-arm64-release.apk` 对照 Release 中的证书指纹，再用 `SHA256SUMS` 核对文件。首次从调试签名包切换时，请先确认进度已同步，卸载旧包会清除本地数据。之后保持包名和签名证书不变，并使用更大的构建号。
+
 ## 平台说明
 
 - Windows 只分发未签名的 amd64 EXE。网页登录依赖系统 WebView2 Runtime。
 - Linux 按 CPU 和系统 C 库选择安装包。可直接运行 AppImage，也可以通过系统包管理器安装 RPM 或 DEB。
 - macOS 两种包中的应用相同。打开 DMG 后，将左侧 AwALegado 拖入右侧「应用程序」文件夹。TAR 可用 `tar -xf AwALegado-macos-arm64.app.tar` 展开。分发副本移除了链接器临时签名，也没有公证。[Apple Silicon 要求代码签名](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app)。如已核实来源并决定本地测试，可在可写目录运行 `codesign --force --sign - --timestamp=none AwALegado.app`，再执行 `codesign --verify --strict AwALegado.app`。本地签名不提供开发者身份或公证。
-- Android 使用 Release 模式的 [NativeAOT](https://learn.microsoft.com/dotnet/android/messages/xa1040) 和运行器生成的调试证书，APK 仅包含 arm64-v8a。不同任务的证书可能不同，系统可能拒绝覆盖安装。更换安装前请确认进度已同步。为兼容自建服务，应用允许 HTTP，公网请使用 HTTPS。系统 WebView 可能保留站点数据。
+- Android 使用 Release 模式的 [NativeAOT](https://learn.microsoft.com/dotnet/android/messages/xa1040)，APK 仅包含 arm64-v8a。为兼容自建服务，应用允许 HTTP，公网请使用 HTTPS。系统 WebView 可能保留站点数据。
 - iOS 和 iPadOS 共用一个面向真机的未签名 IPA，包含 `Payload/AwALegado.app`。安装前需要用自己的 Apple 签名身份和相应描述文件重新签名。包内没有证书私钥或描述文件。
 
 ## Linux 运行环境

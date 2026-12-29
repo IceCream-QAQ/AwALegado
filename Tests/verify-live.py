@@ -1,5 +1,6 @@
 """Run the NativeAOT UI against a disposable, loopback-only legado-web jar."""
 import argparse
+from base64 import b64decode, b64encode
 import json
 import os
 from pathlib import Path
@@ -44,14 +45,22 @@ def verify(binary, out, size):
             raise RuntimeError("Unexpected TXT chapter detection")
     # Import an offline JS source through the server's own book-source API.
     origin = "https://test.invalid"
+    image = "data:image/png;base64," + b64encode((ROOT / "assets/awalegado.png").read_bytes()).decode()
     source = dict(bookSourceUrl=origin, bookSourceName="本机评论测试", bookSourceType=0,
-                  mainJs=(ROOT / "Tests/review-fixture.js").read_text())
+                  mainJs=(ROOT / "Tests/review-fixture.js").read_text().replace("__IMAGE__", image))
     sid = request("/api/sources", {"source": json.dumps(source)}, bearer)["id"]
     info = request("/api/shelf/open", dict(bookUrl=origin+"/book", name="雾中邮路",
                    author="渡口", sourceId=sid, inShelf=True), bearer)
     assert info["id"] == 3 and info["hasReview"]
+    # Exercise the authenticated proxy without fetching anything on the Internet.
+    gif = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+    proxy = "/api/proxy/image?url=" + quote("data:image/gif;base64," + gif, safe="") + "&bookId=3&avatar=true"
+    with HTTP.open(Request(BASE + proxy, headers=bearer), timeout=10) as response:
+        assert response.read() == b64decode(gif)
     summary = request("/api/shelf/3/review/0/summary", headers=bearer)
     assert summary["counts"]["2"] == 3 and summary["counts"]["-1"] == 3
+    end = request("/api/shelf/3/review/0/detail?para=-2&page=1", headers=bearer)["items"]
+    assert len(end) == 32 and end[0].get("imageUrl") == image and not end[0].get("content")
     sequence = request("/api/shelf/open", dict(bookUrl=origin+"/scroll", name="十二座桥",
                        author="渡口", sourceId=sid, inShelf=True), bearer)
     assert sequence["id"] == 4 and sequence["totalChapterNum"] == 12

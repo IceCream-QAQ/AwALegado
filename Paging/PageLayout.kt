@@ -10,7 +10,7 @@ internal class Leaf(val chapter: Element, val chapterTop: Double, val top: Doubl
 
 // Measure the mounted paragraphs. Scroll offsets and page turns share the same
 // coordinate system even when a paragraph is taller than a screen.
-internal fun measure(scroll: ScrollController, lineHeight: Int): List<Leaf> {
+internal fun measure(scroll: ScrollController, lineHeight: Int, pageBreak: Double?): List<Leaf> {
     val article = scroll.Element ?: return emptyList()
     val view = scroll.ViewportSize.Height.toDouble()
     if (view < 1) return emptyList()
@@ -25,16 +25,26 @@ internal fun measure(scroll: ScrollController, lineHeight: Int): List<Leaf> {
         if (height <= 0) continue
         if (origin == null) origin = bounds.Top
         val top = (bounds.Top - origin).toDouble()
+        val boundary = if (pageBreak == null) -1.0 else pageBreak - top
         var rowIndex = 0
         var y = 0.0
         while (y < height) {
             var end = if (height - y <= view) height else y + available
-            if (end < height) {
+            // Keep the rewrapped line as a page boundary for turns in both
+            // directions. Never advance the row cursor past this boundary.
+            if (boundary > y + .5 && boundary <= end) {
+                end = boundary
+            } else if (end < height) {
                 while (rowIndex < chapter.ChildCount) {
                     val row = chapter.Children[rowIndex]
                     val rect = row.BoundingRect
                     val rowTop = (rect.Top - bounds.Top).toDouble()
-                    if (rowTop >= end) break
+                    if (rowTop >= end) {
+                        // The only space before the pinned row is a paragraph
+                        // margin. Do not make an extra page containing that gap.
+                        if (rowTop == boundary) end = boundary
+                        break
+                    }
                     if (rect.Bottom - bounds.Top <= end) {
                         rowIndex++
                         continue
@@ -46,9 +56,13 @@ internal fun measure(scroll: ScrollController, lineHeight: Int): List<Leaf> {
                         val lines = floor((end - first) / lineHeight)
                         if (lines > 0) {
                             cut = first + lines * lineHeight
-                            // Keep a paragraph's badge with its last line.
-                            if (row.ChildCount > 1 && cut > row.LastChild!!.BoundingRect.Top - bounds.Top)
-                                cut -= lineHeight
+                            // If the inline button wrapped, keep the last text
+                            // line with it. Its touch box extends beyond the ink.
+                            if (row.ChildCount > 1) {
+                                val orphan = if (text.IsTextNode) cut >= text.BoundingRect.Bottom - bounds.Top - .5
+                                    else cut > row.LastChild!!.BoundingRect.Top - bounds.Top
+                                if (orphan) cut -= lineHeight
+                            }
                         }
                     }
                     if (cut > y + 1) end = cut

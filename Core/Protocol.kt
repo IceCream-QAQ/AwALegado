@@ -49,6 +49,30 @@ internal class Transport(private val root: Uri, transport: HttpClient?, private 
     private val http = transport ?: sharedClient
     private val clientId = Guid.NewGuid().ToString("N")
 
+    // Only the connected Legado Web server receives credentials. The server
+    // applies the book source's headers/cookies when fetching the original.
+    suspend fun image(bookId: Long, url: String, inline: Boolean, ticket: String, ct: CancellationToken): UByteArray {
+        val route = "proxy/image?url=" + Uri.EscapeDataString(url) + "&bookId=$bookId" +
+            if (inline) "&avatar=true" else ""
+        val limit = CancellationTokenSource.CreateLinkedTokenSource(ct)
+        try {
+            limit.CancelAfter(TimeSpan.FromSeconds(25.0))
+            val token = limit.Token
+            val request = HttpRequestMessage(HttpMethod.Get, Uri(root, route))
+            try {
+                request.Headers.Authorization = AuthenticationHeaderValue("Bearer", ticket)
+                request.Headers.Add("X-Client-Id", clientId)
+                request.Headers.Accept.ParseAdd("image/*")
+                val response = http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).await()
+                try {
+                    if (!response.IsSuccessStatusCode) throw ReaderError("评论图片加载失败。")
+                    response.Content.LoadIntoBufferAsync(maxImageBytes.toLong(), token).await()
+                    return response.Content.ReadAsByteArrayAsync(token).await()
+                } finally { response.Dispose() }
+            } finally { request.Dispose() }
+        } finally { limit.Dispose() }
+    }
+
     suspend fun <T : Any> send(path: String, type: JsonTypeInfo1<T>, ct: CancellationToken,
                               ticket: String? = null, login: Credentials? = null, progress: Progress? = null): T {
         val limit = CancellationTokenSource.CreateLinkedTokenSource(ct)

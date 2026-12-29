@@ -2,14 +2,10 @@ package Legado
 
 class ParagraphBlock(val Number: Int, val Text: String)
 
-private fun clean(value: String, comment: Boolean): String {
+private fun clean(value: String): String {
     if ('<' !in value) return value
     return InlineMarkup.Tags().Replace(value) {
-        when {
-            it.Value.startsWith("<img", ignoreCase = true) -> if (comment) "〔图片〕" else "〔插图〕"
-            comment && it.Value.startsWith("<br", ignoreCase = true) -> "\n"
-            else -> ""
-        }
+        if (it.Value.startsWith("<img", ignoreCase = true)) "〔插图〕" else ""
     }
 }
 
@@ -22,17 +18,8 @@ fun Page.Blocks(): Array<ParagraphBlock> {
         val line = raw.trim()
         if (line.isEmpty()) continue
         number++
-        val text = clean(line, false)
+        val text = clean(line)
         if (text.isNotBlank()) result.add(ParagraphBlock(number, text))
     }
     return result.toTypedArray()
 }
-
-val ReviewItem.Body: String
-    get() {
-        var text = clean(Content.orEmpty(), true).trim()
-        if (!ImageUrl.isNullOrEmpty()) text += " 〔图片〕"
-        if (!AudioUrl.isNullOrEmpty()) text += " 〔语音〕"
-        val prefix = if (ReplyToName.isNullOrEmpty()) "" else "回复 $ReplyToName  "
-        return prefix + text.ifEmpty { "暂无文字内容" }
-    }

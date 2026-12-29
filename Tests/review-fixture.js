@@ -1,5 +1,7 @@
 // Synthetic book source for a throwaway legado-web instance. No network IO.
 var config = { bookSourceUrl: "https://test.invalid", bookSourceName: "本机评论测试", bookSourceType: 0 };
+var picture = "__IMAGE__";
+var emoji = '<img class="emoji" alt="书" src="' + picture + '">';
 function search() { return [{name: "雾中邮路", author:"渡口", bookUrl:"https://test.invalid/book"}]; }
 function getChapters(book) {
     if (book.bookUrl.indexOf("/scroll") >= 0) {
@@ -19,7 +21,10 @@ function getContent(chapter) {
         var n = Number(chapter.url.split("/").pop());
         if (n === 10) throw new Error("测试章节暂时不可用");
         var text = "小船经过第 " + n + " 座桥。";
-        for (var i = 0; i < (n === 9 ? 30 : 4); i++) text += "\n水波向岸边荡去。";
+        // Provide enough reading distance before chapter 9 for even a tall
+        // tablet to advance past the history limit before it preloads that chapter.
+        var paragraphs = n === 9 ? 30 : n === 8 ? 18 : 4;
+        for (var i = 0; i < paragraphs; i++) text += "\n水波向岸边荡去。";
         return text;
     }
     if (chapter.url.indexOf('two') >= 0) return '第二天风停了。';
@@ -28,23 +33,31 @@ function getContent(chapter) {
 function getAuthorSay() { return {name:'渡口', text:'这个故事写于一个初春的傍晚。'}; }
 function getReviewSummary(chapter) {
     if (chapter.url.indexOf('two') >= 0 || chapter.url.indexOf('/flow/') >= 0) return [];
-    return [{paraIndex:-1,count:3},{paraIndex:-2,count:1},{paraIndex:-3,count:1},
+    return [{paraIndex:-1,count:3},{paraIndex:-2,count:32},{paraIndex:-3,count:1},
             {paraIndex:2,count:3,paraData:'段落 & +/?'},{paraIndex:4,count:1}];
 }
 function getReviewDetail(chapter,book,index,data,page) {
     if (Number(index) === 2 && data !== '段落 & +/?') throw '段落数据未正确传递';
-    if (Number(page) === 2) return {items:[{id:'3',name:'秋灯',content:'第三条评论，来自第二页。'}]};
+    if (Number(index) === -2) {
+        var items = [{id:'0', name:'白露', content:{img:picture}}];
+        for (var n = 1; n < 32; n++) items.push({id:String(n),name:'渡口',content:'第 ' + n + ' 条章末评论。'});
+        return {items:items};
+    }
+    if (Number(page) === 2) return {items:[{id:'3',name:'秋灯',content:{text:'第三条评论，来自第二页。',img:'data:image/png;base64,YWJj'}}]};
     var first = Number(index) === 2 ? '问号这个比喻很好，好像它也在等谁回来。' : '读到这里，突然很想回一趟家。';
     return {items:[
-        {id:'r 1/&+',name:'小满',content:{text:first, time:'昨天',likeCount:12,replyCount:2},
-            replies:[{id:'a',name:'白露',content:'我也注意到了。'}]},
-        {id:'r2', name:'春山', content:'渡口的灯光很有画面感。'}
+        {id:'r 1/&+',name:'小满',content:{text:first, img:picture, time:'昨天',likeCount:12,replyCount:3},
+            replies:[{id:'a',name:'白露',content:'我也注意到了。' + emoji}]},
+        {id:'r2', name:'春山', content:{img:picture,replyCount:1}}
     ],nextPageUrl:'next'};
 }
 function getReviewReplies(chapter,book,index,data,id,page) {
+    if (id === 'r2' && Number(index) === -1) throw '此条评论的回复暂不可用';
+    if (id === 'r2') return {items:[{id:'a',name:'桥头',content:'第二组的独立回复。'}]};
     if (id !== 'r 1/&+') throw '评论 ID 传递错误';
+    if (Number(page) === 2) return {items:[{id:'c',name:'秋灯',content:'来自第二页回复。'}]};
     return {items:Number(page) === 1 ? [
         {id:'a',name:'白露',content:'我也注意到了。'},
-        {id:'b',name:'山岚',content:{text:'猫也在等那艘船吧。',replyToName:'小满'}}
+        {id:'b',name:'山岚',content:{text:'猫也在等那艘船吧。<img src="' + picture + '">',replyToName:'小满'}}
     ] : []};
 }

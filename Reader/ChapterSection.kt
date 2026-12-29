@@ -1,6 +1,7 @@
 package awalegado
 
 import AwAUI.UI.Role
+import AwAUI.UI.TextNode
 import Legado.Book
 import Legado.Blocks
 import Legado.Page
@@ -36,19 +37,27 @@ internal class ChapterSection(
                 Text("评论未加载　" + discussion.failure).classes("hint").single().expanded()
                 Button("重试") { discussion.retrySummary() }.classes("link")
             }.fixed().css("margin-bottom:8px")
+            val prose = if (song) "prose serif" else "prose"
+            val typography = "line-height:${fontPx * 18 / 10}px;min-width:0;overflow-wrap:anywhere"
             for (para in paragraphs) {
-                HStack(if (narrow) 3 else 6) {
-                    SelectableText("　　" + para.Text).expanded()
-                        .classes(if (song) "prose serif" else "prose")
-                        .fontSize(fontPx).css("line-height:${fontPx * 18 / 10}px;min-width:0;overflow-wrap:anywhere")
-                    if (narrow) {
-                        if (discussion.has(para.Number)) discussion.badge(this, para.Number, para.Text, prefix)
-                    } else if (discussion.supported) {
+                val inline = narrow && discussion.has(para.Number)
+                val body = "　　" + para.Text
+                HStack(6) {
+                    if (inline) {
+                        // A Text element is a separate paragraph in AwAUI. A text
+                        // node shares the line boxes with the following button.
+                        node(TextNode(body))
+                        discussion.badge(this, para.Number, para.Text, prefix)
+                    } else SelectableText(body).expanded().classes(prose).fontSize(fontPx).css(typography)
+                    if (!narrow && discussion.supported) {
                         HStack {
                             if (discussion.has(para.Number)) discussion.badge(this, para.Number, para.Text, prefix)
                         }.width(55).fixed().css("justify-content:flex-end")
                     }
-                }.classes("paragraph-row").fillWidth().fixed().css("align-items:flex-end;margin-bottom:${fontPx / 2}px")
+                }.classes(if (inline) "paragraph-row inlineReview $prose" else "paragraph-row")
+                    .key(para.Number).id("paragraph-${page.Index}-${para.Number}")
+                    .fillWidth().fixed().css("margin-bottom:${fontPx / 2}px")
+                    .css(if (inline) "display:block;user-select:text;font-size:${fontPx}px;$typography" else "align-items:flex-end")
             }
             if (page.AuthorText.isNotBlank() || discussion.has(-3)) {
                 VStack(6) {

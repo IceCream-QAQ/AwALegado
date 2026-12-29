@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import release
+import sign_android
 from versioning import Version, build_version, git, nearest_tag, revision_version
 
 
@@ -81,6 +82,38 @@ class HistoryTests(unittest.TestCase):
             revision_version()
 
 
+class SigningTests(unittest.TestCase):
+    def test_only_the_expected_release_certificate_is_accepted(self):
+        expected = "ab" * 32
+        self.assertEqual(sign_android.fingerprint(":".join(["AB"] * 32)), expected)
+        report = ("Verified using v2 scheme (APK Signature Scheme v2): true\n"
+                  "Signer #1 certificate DN: CN=AwALegado\n"
+                  f"Signer #1 certificate SHA-256 digest: {expected}\n")
+        sign_android.check_signer(report, expected)
+        for invalid in (report.replace("true", "false"), report.replace("AwALegado", "Android Debug"),
+                        report.replace(expected, "00" * 32), report + report.replace("#1", "#2")):
+            with self.subTest(report=invalid), self.assertRaises(ValueError):
+                sign_android.check_signer(invalid, expected)
+
+    def test_apk_matches_the_build(self):
+        version = Version("0.7.0-rc.1", "29")
+        manifest = "package: name='io.github.icecream_qaq.awalegado' versionCode='29' versionName='0.7.0-rc.1'"
+        sign_android.check_manifest(manifest, version)
+        for invalid in (manifest.replace("29", "28"), manifest.replace("0.7.0-rc.1", "0.7.0"),
+                        manifest.replace("awalegado", "different"), manifest + "\napplication-debuggable"):
+            with self.subTest(manifest=invalid), self.assertRaises(ValueError):
+                sign_android.check_manifest(invalid, version)
+
+    def test_missing_signing_settings_stop_before_running_tools(self):
+        settings = dict(ANDROID_KEYSTORE_BASE64="YWJj", ANDROID_KEYSTORE_PASSWORD="fixture",
+                        ANDROID_CERT_SHA256="ab" * 32)
+        for missing in settings:
+            env = {name: value for name, value in settings.items() if name != missing}
+            with self.subTest(missing=missing), patch.dict(os.environ, env, clear=True):
+                with self.assertRaisesRegex(ValueError, missing):
+                    sign_android.sign(Path("input"), Path("output"), Version("0.6.0", "28"))
+
+
 class PackageTests(unittest.TestCase):
     def test_platform_versions(self):
         with patch.dict(os.environ, AWALEGADO_VERSION="0.7.0-rc.2", AWALEGADO_BUILD="103"):
@@ -99,19 +132,24 @@ class PackageTests(unittest.TestCase):
             folder = Path(directory)
             expected = release.expected_files()
             self.assertEqual(len(expected), 21)
+            self.assertNotIn("AwALegado-android-arm64-debug.apk", expected)
+            self.assertIn("AwALegado-android-arm64-release.apk", expected)
             self.assertNotIn("AwALegado-linux-amd64-musl.rpm", expected)
             for name in expected:
                 (folder / name).write_bytes(name.encode())
-            manifest = release.checksums(folder)
+            apk = folder / "AwALegado-android-arm64-release.apk"
+            signed_hash = hashlib.sha256(apk.read_bytes()).hexdigest()
+            manifest = release.checksums(folder, signed_hash)
             self.assertEqual(manifest.splitlines(), [
                 f"{hashlib.sha256(name.encode()).hexdigest()}  {name}" for name in sorted(expected)])
-            apk = folder / "AwALegado-android-arm64-debug.apk"
+            with self.assertRaisesRegex(ValueError, "signing job"):
+                release.checksums(folder, "0" * 64)
             apk.write_bytes(b"")
             with self.assertRaisesRegex(ValueError, "Invalid release asset"):
-                release.checksums(folder)
-            apk.rename(folder / "wrong.apk")
+                release.checksums(folder, signed_hash)
+            apk.rename(folder / "AwALegado-android-arm64-debug.apk")
             with self.assertRaisesRegex(ValueError, "Missing"):
-                release.checksums(folder)
+                release.checksums(folder, signed_hash)
 
 
 if __name__ == "__main__":

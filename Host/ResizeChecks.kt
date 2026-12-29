@@ -7,6 +7,7 @@ import AwAUI.Headless.HeadlessPlatformSettings
 import AwAUI.Headless.HeadlessWindow
 import AwAUI.Platform.*
 import AwAUI.UI.UIHost
+import AwAUI.UI.Element
 import System.TimeSpan
 import awaui.kotlin.hosting.saveFrame
 import kotlin.clr.byref
@@ -43,6 +44,60 @@ internal class ResizeChecks(
         window.Resize(size, scale)
         window.SendSafeArea(area)
         repeat(5) { pump() }
+    }
+
+    // Use the actual selection rectangles as an independent check of the
+    // reader's line measurement, including the paragraph's two-space indent.
+    private fun textRects(text: Element, start: Int, end: Int): System.Collections.Generic.List<AwAUI.Rect> {
+        val selection = host.Root.Selection
+        val paragraph = if (text.IsTextNode) checkNotNull(text.Parent) else text
+        check(selection.Select(paragraph, start, end))
+        val boxes = System.Collections.Generic.List<AwAUI.Rect>()
+        check(selection.TryGetSelectionRects(paragraph, boxes))
+        selection.Clear()
+        return boxes
+    }
+
+    private fun characterTop(text: Element, offset: Int) =
+        textRects(text, offset, offset + 1)[0].Top - get("article").BoundingRect.Top
+
+    private fun checkInlineReview(number: Int) {
+        val row = get("paragraph-0-$number")
+        val text = checkNotNull(row.FirstChild)
+        val boxes = textRects(text, 0, text.TextContent.length)
+        val last = boxes[boxes.Count - 1]
+        val badge = get("review-$number").BoundingRect
+        check(badge.Width >= 44f && badge.Height >= 44f)
+        check(badge.Right <= row.BoundingRect.Right + 1f)
+        if (last.Right + badge.Width <= row.BoundingRect.Right + .5f) {
+            check(abs(badge.Left - last.Right) < 2f && abs(badge.Center.Y - last.Center.Y) < 5f) {
+                "Expected a review after $last, got $badge"
+            }
+        } else {
+            check(abs(badge.Left - row.BoundingRect.Left) < 2f && badge.Center.Y > last.Bottom)
+        }
+    }
+
+    private fun firstLine(index: Int = 0): () -> Unit {
+        val chapter = get("section-$index")
+        val top = get("article").BoundingRect.Top
+        for (i in 0 until chapter.ChildCount) {
+            val row = chapter.Children[i]
+            if (!row.HasClass("paragraph-row") || row.BoundingRect.Bottom <= top) continue
+            val text = checkNotNull(row.FirstChild)
+            for (offset in text.TextContent.indices) {
+                val gap = characterTop(text, offset)
+                if (gap < -.5f) continue
+                val id = checkNotNull(row.Id)
+                return {
+                    val actual = characterTop(checkNotNull(get(id).FirstChild), offset)
+                    check(abs(actual - gap) <= 1.0f) {
+                        "$id character $offset moved from $gap to $actual after resize to ${window.ClientSize}"
+                    }
+                }
+            }
+        }
+        error("No visible prose")
     }
 
     private fun visible(id: String) {
@@ -163,7 +218,13 @@ internal class ResizeChecks(
             opened()
             check(list.OffsetY < 1.0)
             tap("replies-0")
-            visible("review-back")
+            visible("reply-body-0-0")
+            check(get("review-list").ScrollController === list && list.OffsetY < 1.0)
+            check(get("comment-body-0").IsVisible && get("comment-body-1").IsVisible)
+            saveFrame(host, "$prefix-phone-replies.png")
+            tap("replies-0")
+            check(locate(host.Root.RootElement, "reply-list-0") == null)
+            tap("replies-0")
             check(app.edgeBack())
             closed()
             check(abs(scroll.OffsetY - offset) < 1.0)
@@ -274,15 +335,18 @@ internal class ResizeChecks(
             drag(0.81f, 0.4f, mode)
             val y = scroll.OffsetY
             check(y in 100.0..scroll.ViewportSize.Height.toDouble()) { "$mode did not turn one page: $y" }
+            val checkLine = firstLine()
+            resize(Size(844f, 390f))
+            checkLine()
             if (mode == "curl") {
-                resize(Size(844f, 390f))
                 tap("typeset")
                 visible("tap-turn")
                 visible("turn-slide")
                 tap("close-settings")
-                resize(portrait)
-                check(abs(scroll.OffsetY - y) < 2) { "Rotation lost the page: $y -> ${scroll.OffsetY}" }
             }
+            resize(portrait)
+            checkLine()
+            check(abs(scroll.OffsetY - y) < 2) { "Rotation lost the page: $y -> ${scroll.OffsetY}" }
             drag(0.12f, 0.62f, "")
             check(scroll.OffsetY < 1.0) { "Reverse $mode failed: ${scroll.OffsetY}" }
         }
@@ -306,9 +370,23 @@ internal class ResizeChecks(
         check(get("position").TextContent.contains("第 1 /"))
         repeat(count - 1) { press(.02f) }
         check(scroll.OffsetY < 1.0)
+        // The resized page now begins at a non-standard page boundary.
+        // A round trip to the next page must return to that same line.
+        press(.84f)
+        val checkPage = firstLine()
+        resize(Size(844f, 390f))
+        checkPage()
+        val pinned = scroll.OffsetY
+        press(.84f)
+        check(scroll.OffsetY > pinned + 1.0)
+        press(.02f)
+        check(abs(scroll.OffsetY - pinned) < 1.0)
+        checkPage()
         tap("typeset")
         tap("turn-vertical")
         tap("close-settings")
+        scroll.JumpTo(0.0, 0.0)
+        repeat(3) { pump() }
         check(get("article") === article)
         resize(original)
         println("PASS page gestures, mode changes, rotation and tap settings")
@@ -320,6 +398,9 @@ internal class ResizeChecks(
         val portrait = Size(390f, 844f)
         val bars = Thickness(0.0, 47.0, 0.0, 34.0)
         resize(portrait, bars)
+        checkInlineReview(2)
+        checkInlineReview(4)
+        saveFrame(host, "$prefix-inline-reviews.png")
         for (id in listOf("toc", "comments", "typeset", "next")) {
             visible(id)
             val box = get(id).BoundingRect
@@ -364,6 +445,46 @@ internal class ResizeChecks(
         check(get("article") === article && abs(scroll.OffsetY - offset) < 2.0) {
             "Resize lost the reading position $offset -> ${scroll.OffsetY}"
         }
+        // Start partway through a wrapped line. Each width lays out the
+        // original leading character afresh, without accumulating drift.
+        val paragraph = get("paragraph-0-2")
+        scroll.JumpTo(0.0, scroll.OffsetY + (paragraph.BoundingRect.Top - article.BoundingRect.Top) + 55.0)
+        repeat(3) { pump() }
+        val initialY = scroll.OffsetY
+        val checkLine = firstLine()
+        saveFrame(host, "$prefix-line-portrait.png")
+        resize(Size(844f, 390f), Thickness(47.0, 0.0, 47.0, 21.0))
+        checkLine()
+        saveFrame(host, "$prefix-line-landscape.png")
+        for (width in listOf(360f, 498f, 539f, 605f, 739f, 768f, 920f, 1160f, 800f, 540f, 320f)) {
+            resize(Size(width, 820f))
+            checkLine()
+            if (width < 540f) checkInlineReview(2)
+            if (width == 540f) {
+                val row = get("paragraph-0-2")
+                check(abs(get("review-2").BoundingRect.Right - row.BoundingRect.Right) < 1f)
+                check(get("review-2").BoundingRect.Left >= checkNotNull(row.FirstChild).BoundingRect.Right)
+            }
+        }
+        resize(portrait, bars)
+        checkLine()
+        check(abs(scroll.OffsetY - initialY) < 1.0)
+        // The final line of this chapter is clipped. The first complete
+        // prose line in the viewport belongs to the following chapter.
+        val chapter = get("section-0")
+        val last = (chapter.ChildCount - 1 downTo 0).first { chapter.Children[it].HasClass("paragraph-row") }
+        val bottom = chapter.Children[last].BoundingRect.Bottom
+        scroll.JumpTo(0.0, scroll.OffsetY + (bottom - article.BoundingRect.Top) - 10.0)
+        for (i in 0..120) {
+            pump()
+            if (locate(host.Root.RootElement, "chapter-1-review-2") != null) break
+        }
+        val nextLine = firstLine(1)
+        resize(Size(904f, 720f))
+        nextLine()
+        resize(portrait, bars)
+        nextLine()
+        println("PASS first fully visible line through rotation, folding, repeated reflows and chapter boundaries")
         resize(original)
         scroll.JumpTo(0.0, 0.0)
         pump()

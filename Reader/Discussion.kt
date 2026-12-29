@@ -6,23 +6,28 @@ import Legado.Paging.ReviewSheet
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
-// Each mounted chapter owns its summary, reply thread and request lifetime.
+private class CommentList(parent: ReviewItem? = null) {
+    val feed = ReviewFeed(parent)
+    val bounds = ref()
+    var rows by state(feed.Items)
+    var fetching by state(false)
+    var error by state("")
+}
+
+// Each chapter has one scroll view. Expanding a comment inserts a list below it.
 internal class Discussion(private val session: Session, private val book: Book, private val reflow: () -> Unit) {
     private var requests: ChapterReviews? = null
+    val pictures = ReviewPictures()
     private var summary by state<ReviewSummary?>(null)
     private var summaryError by state("")
     private var para by state(0)
     private var excerpt by state("")
-    private var parent by state<ReviewItem?>(null)
-    private var main = ReviewFeed()
-    private var replies = ReviewFeed()
-    private var rows by state(emptyArray<ReviewItem>())
-    private var fetching by state(false)
-    private var error by state("")
-    private val feed get() = if (parent == null) main else replies
+    private var main by state(CommentList())
+    private val threads = mutableMapOf<ReviewItem, CommentList>()
+    private var expanded by state(emptyList<CommentList>())
     val supported = book.HasReview && (session.IsAccount || session.IsSample)
     val visible get() = para != 0
-    val inReplies get() = parent != null
+    val hasExpandedReplies get() = expanded.isNotEmpty()
     val ready get() = summary != null
     val failure get() = summaryError
 
@@ -31,7 +36,6 @@ internal class Discussion(private val session: Session, private val book: Book, 
         summary = null
         summaryError = ""
         para = 0
-        parent = null
         requests = session.Reviews(book, page)
         retrySummary()
     }
@@ -44,6 +48,15 @@ internal class Discussion(private val session: Session, private val book: Book, 
     fun dispose() {
         requests?.Dispose()
         requests = null
+        clearLists()
+    }
+
+    private fun clearLists() {
+        requests?.CancelThread()
+        threads.clear()
+        expanded = emptyList()
+        main = CommentList()
+        pictures.clear()
     }
 
     fun count(number: Int) = summary?.Count(number) ?: 0
@@ -52,58 +65,61 @@ internal class Discussion(private val session: Session, private val book: Book, 
     fun open(number: Int, text: String) {
         if (!ready) return
         val first = !visible
-        requests?.CancelThread()
+        clearLists()
         para = number
         excerpt = text
-        parent = null
-        main = ReviewFeed()
-        rows = emptyArray<ReviewItem>()
-        error = ""
-        fetching = false
         if (first) reflow()
-        load()
+        load(main)
     }
 
     fun close() {
         if (!visible) return
-        requests?.CancelThread()
+        clearLists()
         para = 0
-        parent = null
-        rows = emptyArray<ReviewItem>()
-        fetching = false
-        error = ""
         reflow()
     }
 
     fun back() {
-        if (parent == null) { close(); return }
-        requests?.CancelThread()
-        parent = null
-        fetching = false
-        error = ""
-        rows = main.Items
+        val last = expanded.lastOrNull()
+        if (last != null) collapse(last) else close()
     }
 
-    private fun thread(item: ReviewItem) {
-        requests?.CancelThread()
-        parent = item
-        replies = ReviewFeed(item)
-        rows = replies.Items
-        fetching = false
-        error = ""
-        if (replies.More) load()
+    private fun collapse(thread: CommentList) {
+        requests?.Cancel(thread.feed)
+        thread.fetching = false
+        expanded = expanded.filter { it !== thread }
     }
 
-    private fun load() {
-        if (fetching || !feed.More) return
-        val target = feed
-        error = ""
-        fetching = true
-        requests?.Read(para, target.ParentId, target.NextPage, target.Cursor, { data ->
-            target.AppendPage(data)
-            rows = target.Items
-            fetching = false
-        }, { why -> fetching = false; error = why })
+    private fun toggle(thread: CommentList) {
+        if (thread in expanded) return collapse(thread)
+        expanded = expanded + thread
+        if (thread.feed.NextPage == 1 && thread.feed.More) load(thread)
+        // Near the bottom of the sheet, reveal just the beginning of the
+        // replies. Never jump to the end of a long list or on a late response.
+        val list = pictures.list.Current ?: return
+        list.Root?.RequestAfterLayout {
+            val top = thread.bounds.Current?.BoundingRect?.Top
+            val view = list.BoundingRect
+            if (top != null && top >= view.Top && top <= view.Bottom + 12f && thread in expanded) {
+                val shift = top + minOf(88f, view.Height * .48f) - view.Bottom
+                if (shift > 0f) list.ScrollController.JumpTo(0.0, list.ScrollController.OffsetY + shift)
+            }
+        }
+    }
+
+    fun layoutPictures() {
+        if (visible) requests?.let { pictures.layout(it) }
+    }
+
+    private fun load(target: CommentList) {
+        val reviews = requests ?: return
+        if (target.fetching || !target.feed.More) return
+        target.error = ""
+        target.fetching = true
+        reviews.Read(para, target.feed, { rows ->
+            target.rows = rows
+            target.fetching = false
+        }, { why -> target.fetching = false; target.error = why })
     }
 
     private fun caption(number: Int) = when (number) {
@@ -126,40 +142,75 @@ internal class Discussion(private val session: Session, private val book: Book, 
             .pressed(number == para)
     }
 
-    private fun UiScope.entry(item: ReviewItem, index: Int, canOpen: Boolean) {
+    private fun UiScope.byline(item: ReviewItem, reply: Boolean = false) {
+        val size = if (reply) 22 else 28
+        HStack(8) {
+            VStack {
+                Icon("user-round").size(if (reply) 12 else 15)
+            }.size(size).cornerRadius(size / 2).classes("avatar").fixed()
+            VStack(2) {
+                Text(item.Author).single().bold()
+                val time = item.Time.orEmpty()
+                if (time.isNotBlank()) Text(time).classes("hint").single()
+            }.expanded().css("min-width:0")
+            if (item.Likes > 0) HStack(4) {
+                Icon("thumbs-up").size(13)
+                Text("${item.Likes}")
+            }.classes("hint")
+        }.fixed()
+    }
+
+    private fun UiScope.entry(item: ReviewItem, index: Int) {
         VStack(8) {
-            HStack(8) {
-                VStack {
-                    Icon("user-round").size(15)
-                }.size(28).cornerRadius(14).classes("avatar").fixed()
-                VStack(2) {
-                    Text(item.Author).single().bold()
-                    val time = item.Time.orEmpty()
-                    if (time.isNotBlank()) Text(time).classes("hint").single()
-                }.expanded().css("min-width:0")
-                if (item.Likes > 0) HStack(4) {
-                    Icon("thumbs-up").size(13)
-                    Text("${item.Likes}")
-                }.classes("hint")
-            }.fixed()
-            SelectableText(item.Body).classes("commentBody").fillWidth().fixed().id("comment-body-$index")
-            if (canOpen && item.TotalReplies > 0) {
-                val preview = item.Replies?.firstOrNull()
-                if (preview != null) {
-                    Text(preview.Author + "  " + preview.Body).classes("hint").single()
-                        .css("border-left:2px solid var(--input);padding-left:8px")
+            byline(item)
+            pictures.body(this, item, "comment-body-$index")
+            if (item.TotalReplies > 0 && (!item.Replies.isNullOrEmpty() || !item.Id.isNullOrEmpty()))
+                replies(item, index)
+        }.fillWidth().fixed().key("review-row-$index").css("padding:15px 0;border-bottom:1px solid var(--line)")
+    }
+
+    private fun UiScope.replies(item: ReviewItem, index: Int) {
+        val thread = threads.getOrPut(item) { CommentList(item) }
+        val open = thread in expanded
+        val preview = item.Replies?.firstOrNull()
+        if (!open && preview != null) {
+            VStack {
+                pictures.body(this, preview, "preview-$index", "hint", preview.Author + "  ")
+            }.key("preview-$index").fillWidth().fixed().css("border-left:2px solid var(--input);padding-left:8px")
+        }
+        val label = if (open) "收起回复" else "展开 ${item.TotalReplies} 条回复"
+        HStack {
+            Button(action = { toggle(thread) }) {
+                HStack(5) {
+                    Icon(if (open) "chevron-up" else "chevron-down").size(14)
+                    Text(label)
                 }
-                if (!item.Replies.isNullOrEmpty() || !item.Id.isNullOrEmpty()) HStack {
-                    Button(action = { thread(item) }) {
-                        HStack(4) {
-                            Text("查看 ${item.TotalReplies} 条回复")
-                            Icon("chevron-right").size(13)
-                        }
-                    }.classes("link").id("replies-$index")
-                    Spacer()
-                }.fixed()
+            }.classes("link").id("replies-$index").accessibilityLabel(label).configureElement {
+                it.Attributes["aria-expanded"] = if (open) "true" else "false"
+                if (open) it.Attributes["aria-controls"] = "reply-list-$index"
             }
-        }.fillWidth().fixed().css("padding:15px 0;border-bottom:1px solid var(--line)")
+            Spacer()
+        }.key("toggle-$index").fixed()
+        if (!open) return
+        VStack(14) {
+            for ((n, reply) in thread.rows.withIndex()) {
+                VStack(4) {
+                    byline(reply, true)
+                    pictures.body(this, reply, "reply-body-$index-$n")
+                }.fillWidth().fixed().key("reply-$index-$n")
+            }
+            when {
+                thread.fetching -> Text("正在加载回复…").key("reply-loading").classes("hint").fixed()
+                thread.error.isNotEmpty() -> VStack(4) {
+                    Text(thread.error).classes("note").fillWidth().id("reply-error-$index")
+                    Button("重试加载回复") { load(thread) }.classes("link").id("reply-retry-$index")
+                }.fixed()
+                thread.rows.isEmpty() -> Text("暂无回复").classes("hint").fixed()
+                thread.feed.More -> Button("加载更多回复") { load(thread) }
+                    .classes("link").id("reply-more-$index").css("align-self:flex-start")
+            }
+        }.key("reply-list-$index").id("reply-list-$index").ref(thread.bounds).fixed()
+            .css("margin-left:13px;padding-left:14px;border-left:1px solid var(--input);min-width:0")
     }
 
     private fun UiScope.categories(inHeader: Boolean) {
@@ -178,12 +229,11 @@ internal class Discussion(private val session: Session, private val book: Book, 
 
     fun panel(scope: UiScope, viewport: Viewport, sheet: ReviewSheet) = with(scope) {
         val overlay = !viewport.dockReviews
-        val replying = parent
-        val title = if (replying != null) "回复" else caption(para)
-        val total = replying?.TotalReplies ?: count(para)
+        val title = caption(para)
+        val total = count(para)
         val short = overlay && viewport.height < 480
         val margin = ((viewport.width - 600) / 2).coerceAtLeast(6)
-        val showCategories = replying == null && (has(-1) || has(-2) || has(-3))
+        val showCategories = has(-1) || has(-2) || has(-3)
         val inline = short && viewport.width >= 540 && showCategories
         if (overlay) Button("") { sheet.Dismiss() }
             .id("dismiss-reviews").key("reviews-scrim").accessibilityLabel("关闭评论")
@@ -194,7 +244,6 @@ internal class Discussion(private val session: Session, private val book: Book, 
             }.fillWidth().height(if (short) 14 else 22).fixed().id("review-handle")
                 .css("justify-content:center;align-items:center")
             HStack(7) {
-                if (replying != null) symbol("chevron-left", "返回评论") { back() }.id("review-back")
                 Text(title).classes("heading").id("review-title")
                 if (total > 0) Text("$total").classes("hint")
                 Spacer()
@@ -207,32 +256,29 @@ internal class Discussion(private val session: Session, private val book: Book, 
                 .css(if (inline) "margin-bottom:8px;align-items:center" else "")
             if (showCategories && !inline) categories(false)
             ScrollView {
-                if (replying != null) VStack(5) {
-                    Text(replying.Author).bold().single()
-                    Text(replying.Body).classes("note").fillWidth()
-                }.classes("plate").padding(12).fixed()
-                else if (excerpt.isNotBlank()) {
+                if (excerpt.isNotBlank()) {
                     val quote = Text(if (excerpt.length > 90) excerpt.take(89) + "…" else excerpt)
                         .classes("plate note").padding(if (short) 8 else 12).fillWidth().fixed()
                     if (short) quote.single()
                 }
-                for ((index, item) in rows.withIndex()) entry(item, index, replying == null)
-                if (fetching) Text("正在加载…").classes("note").padding(12).fixed()
-                else if (error.isNotEmpty()) {
-                    Text(error).classes("note").css("margin:14px 0 8px").fixed().id("comment-error")
-                    Button("重新加载") {
-                        if (parent == null) open(para, excerpt) else load()
-                    }.classes("outline").id("review-retry")
-                } else if (rows.isEmpty()) {
+                for ((index, item) in main.rows.withIndex()) entry(item, index)
+                // Keep the loading row distinct from the footer. Otherwise
+                // scroll anchoring can follow the reused Text to the very end.
+                if (main.fetching) Text("正在加载…").key("review-loading").classes("note").padding(12).fixed()
+                else if (main.error.isNotEmpty()) {
+                    Text(main.error).classes("note").css("margin:14px 0 8px").fixed().id("comment-error")
+                    Button("重新加载") { load(main) }.classes("outline").id("review-retry")
+                } else if (main.rows.isEmpty()) {
                     VStack(9) {
                         Icon("message-circle").size(24)
-                        Text(if (replying == null) "暂无评论" else "暂无回复")
+                        Text("暂无评论")
                     }.classes("muted").css("align-items:center;padding:40px 0").fixed().id("no-comments")
-                } else if (feed.More) {
-                    Button("加载更多") { load() }.classes("outline").fillWidth()
+                } else if (main.feed.More) {
+                    Button("加载更多") { load(main) }.classes("outline").fillWidth()
                         .css("margin-top:14px").id("review-more")
-                } else Text("已显示全部").classes("hint").padding(14).css("text-align:center").fixed().id("comments-end")
-            }.expanded().key("thread-$para-${replying != null}").id("review-list")
+                } else Text("已显示全部").key("review-end").classes("hint").padding(14).css("text-align:center").fixed().id("comments-end")
+            }.expanded().key("thread-$para").id("review-list")
+                .ref(pictures.list).onScroll { layoutPictures() }
                 .css(if (overlay) "overscroll-behavior-y:none" else "")
                 .css("min-height:0;padding-bottom:12px")
         }.classes(if (overlay) "discussion reviewSheet" else "discussion").key("reviews").id("reviews")

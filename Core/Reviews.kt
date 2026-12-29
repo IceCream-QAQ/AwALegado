@@ -1,6 +1,8 @@
 package Legado
 
 import System.Threading.CancellationToken
+import System.Threading.SemaphoreSlim
+import System.Threading.Tasks.*
 import System.Uri
 
 data class ReviewQuery(val BookId: Long, val Index: Int, val Para: Int, val ParaData: String,
@@ -55,32 +57,54 @@ class ReviewFeed(private val parent: ReviewItem? = null) {
         val before = entries.size
         append(page.Items)
         Cursor = page.NextCursor.orEmpty()
-        More = page.HasMore && entries.size > before && (parent == null || entries.size < parent.TotalReplies)
+        // A source may include the entire first replies page as a preview.
+        // Allow the next page in that case, but stop on later repeated pages.
+        val previewPage = parent != null && NextPage == 1 && before > 0 && page.Items.isNotEmpty()
+        More = page.HasMore && (entries.size > before || previewPage) && (parent == null || entries.size < parent.TotalReplies)
         NextPage++
     }
 }
 
-// Independent request slots keep a late summary or reply from replacing a newer thread.
-class ChapterReviews internal constructor(private val source: IReviewSource, page: Page, dispatch: (System.Action) -> Unit) {
+// The main list and each expanded comment can be loading independently.
+class ChapterReviews internal constructor(private val source: IReviewSource, page: Page, private val dispatch: (System.Action) -> Unit) {
     private val bookId = page.BookId
     private val index = page.Index
     private val summaryRequest = RequestSlot(dispatch)
-    private val detailRequest = RequestSlot(dispatch)
+    private val lists = mutableMapOf<ReviewFeed, RequestSlot>()
+    private val imageLimit = SemaphoreSlim(3, 3)
     private var summary: ReviewSummary? = null
 
     fun Load(done: (ReviewSummary) -> Unit, fail: (String) -> Unit) {
         summaryRequest.run({ source.Summary(bookId, index, it) }, { summary = it; done(it) }, fail)
     }
 
-    fun Read(para: Int, reviewId: String, page: Int, cursor: String, done: (ReviewPage) -> Unit, fail: (String) -> Unit) {
-        val query = ReviewQuery(bookId, index, para, summary?.Key(para).orEmpty(), page, cursor, reviewId)
-        detailRequest.run({ source.Comments(query, it) }, done, fail)
+    fun Read(para: Int, feed: ReviewFeed, done: (Array<ReviewItem>) -> Unit, fail: (String) -> Unit) {
+        val query = ReviewQuery(bookId, index, para, summary?.Key(para).orEmpty(), feed.NextPage, feed.Cursor, feed.ParentId)
+        val slot = lists.getOrPut(feed) { RequestSlot(dispatch) }
+        slot.run({ source.Comments(query, it) }, { feed.AppendPage(it); done(feed.Items) }, fail)
     }
 
-    fun CancelThread() = detailRequest.cancel()
+    // Each visible image has independent cancellation. Scrolling a picture
+    // out of range must not cancel a page of comments or another image.
+    fun Image(part: ReviewPart, done: (UByteArray) -> Unit, fail: () -> Unit): () -> Unit {
+        val slot = RequestSlot(dispatch)
+        slot.run({
+            val account = source as? AccountLibrary ?: throw ReaderError("评论图片不可用。")
+            imageLimit.WaitAsync(it).await()
+            try { account.ReviewImage(bookId, part, it) } finally { imageLimit.Release() }
+        }, { slot.close(); done(it) }, { slot.close(); fail() })
+        return { slot.close() }
+    }
+
+    fun Cancel(feed: ReviewFeed) { lists.remove(feed)?.close() }
+
+    fun CancelThread() {
+        for (slot in lists.values) slot.close()
+        lists.clear()
+    }
 
     fun Dispose() {
-        detailRequest.close()
+        CancelThread()
         summaryRequest.close()
     }
 }

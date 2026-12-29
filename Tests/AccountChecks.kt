@@ -68,6 +68,14 @@ internal suspend fun accounts() {
         """{"items":[{"id":"x","content":"甲"},{"id":"y","content":"乙"}],"hasMore":true}""")
     replies.AppendPage(api.Comments(query.copy(ReviewId = replies.ParentId), ct))
     check(!replies.More && replies.Items.size == 2 && replies.Items.last().Body == "乙")
+    val overlap = ReviewFeed(comments.Items[0])
+    overlap.AppendPage(ReviewPage(arrayOf(ReviewItem().apply { Id = "x" }), null, true))
+    check(overlap.More && overlap.NextPage == 2 && overlap.Items.size == 1)
+    overlap.AppendPage(ReviewPage(arrayOf(ReviewItem().apply { Id = "y" }), null, true))
+    check(!overlap.More && overlap.Items.size == 2)
+    val embedded = ReviewFeed(ReviewItem().apply { Replies = replies.Items })
+    check(!embedded.More && embedded.Items.size == 2)
+    reviewImages(api, server)
     server.next("shelf/7/progress", """{"ok":true}""")
     api.Save(7, Progress(0,3456,"一"), ct)
     check(server.done)
@@ -83,4 +91,30 @@ internal suspend fun accounts() {
     check(resume.done)
     connection.Dispose()
     println("PASS account login, captcha, JWT resume/expiry, jobs, chapter/paragraph keys, cursor and replies")
+}
+
+private suspend fun reviewImages(api: AccountLibrary, server: Server) {
+    val item = ReviewItem().apply {
+        ReplyToName = "乙"
+        Content = """甲<IMG data-src="ignored" alt="[>_<]" class='e emoji' SRC="https://img.invalid/1?a=2&amp;b=3+4">再<br>见<img src=//img.invalid/2>"""
+        ImageUrl = "https://img.invalid/2"
+    }
+    val parts = item.Parts()
+    check(parts.size == 4 && parts[0].Text == "回复 乙  甲" && parts[2].Text == "再\n见")
+    check(parts[1].Inline && parts[1].Emoji && parts[1].Text == "[>_<]" && parts[3].Url == item.ImageUrl)
+    server.next("proxy/image?url=https%3A%2F%2Fimg.invalid%2F1%3Fa%3D2%26b%3D3%2B4&bookId=7&avatar=true", "abc")
+    check(System.Convert.ToBase64String(api.ReviewImage(7, parts[1], ct)) == "YWJj")
+    val picture = ReviewItem().apply { ImageUrl = "https://img.invalid/photo.jpg" }.Parts().single()
+    check(!picture.Inline && picture.Url.isNotEmpty())
+    server.next("proxy/image?url=https%3A%2F%2Fimg.invalid%2Fphoto.jpg&bookId=7", "", HttpStatusCode.Redirect)
+    rejected("加载失败") { api.ReviewImage(7, picture, ct) }
+    val local = ReviewItem().apply { Content = """<img src="data:image/png;base64,YWJj">""" }.Parts().single()
+    check(System.Convert.ToBase64String(api.ReviewImage(7, local, ct)) == "YWJj")
+    for (bad in listOf("file:///tmp/image.png", "javascript:void(0)", "/api/auth/me", "https://a@img.invalid/",
+        "https://img.invalid/img,{}", "https://img.invalid/@JS:x", "data:text/html;base64,YWJj")) {
+        val text = ReviewItem().apply { Content = """甲<img src="$bad" alt="略">乙"""; ImageUrl = bad }
+        check(text.Parts().single().Text == "甲略乙")
+        rejected("地址无效") { api.ReviewImage(7, ReviewPart("", bad), ct) }
+    }
+    println("PASS review text, emoji, picture-only comments, inline data, authenticated proxy and invalid sources")
 }

@@ -108,21 +108,32 @@ internal class Reading(
         var height = scroll.ViewportSize.Height
         var measured = current
         var chapterHeight = current.height
+        var chapterTop = start(current)
         val listener = root.LayoutCompleted.subscribe {
             reviewSheet.Layout()
+            panel?.discussion?.layoutPictures()
             val size = scroll.ViewportSize
             // After a rotation the text insets can reflow one layout later
             // than the scroll viewport. Snap again using the final line boxes.
-            val reflow = paged && measured === current && kotlin.math.abs(current.height - chapterHeight) > 1.0
+            val top = start(current)
+            val reflow = measured === current && (turns.LineWidthChanged ||
+                kotlin.math.abs(current.height - chapterHeight) > 1.0 || kotlin.math.abs(top - chapterTop) > 1.0)
             measured = current
             chapterHeight = current.height
+            chapterTop = top
             if (size.Width > 0 && size.Height > 0 && (size.Width != width || size.Height != height || reflow)) {
                 width = size.Width
                 height = size.Height
                 locatePage(false)
             }
         }
-        releaseLayout = { listener.close() }
+        val pictures = root.Images.Loaded.subscribe { source, error ->
+            if (source is ReviewPicture) {
+                source.failed = error != null
+                source.ready = error == null
+            }
+        }
+        releaseLayout = { listener.close(); pictures.close() }
         locatePage(true)
         if (book.DurChapterIndex != page.Index || (session.IsSample && !book.Started)) record(0, true)
         else showPosition()
@@ -218,8 +229,9 @@ internal class Reading(
             if (IsMounted && !leaving) {
                 syncTurns()
                 val limit = scroll.MaxOffset.Y.toDouble()
-                val anchor = if (fromEnd) limit else start(current) + pos / 10000.0 * current.height
-                val wanted = turns.Align(anchor, fromEnd)
+                val chapterTop = start(current)
+                val fallback = if (fromEnd) limit else chapterTop + pos / 10000.0 * current.height
+                val wanted = turns.Align(fallback, fromEnd)
                 // Saved near the foot of a chapter? The following chapter may
                 // still be loading. Finish restoring once it adds enough space.
                 restoring = wanted > limit + 0.5 && sections.last().page.Next >= 0
@@ -227,6 +239,11 @@ internal class Reading(
                 if (kotlin.math.abs(target - scroll.OffsetY) > 0.1) scroll.JumpTo(0.0, target)
                 lastY = scroll.OffsetY
                 aligning = false
+                // On reopen, the server position is relative to the complete
+                // chapter, including the review rows that arrive separately.
+                val reviews = current.discussion
+                if (!restoring && (!reviews.supported || reviews.ready || reviews.failure.isNotEmpty()))
+                    turns.Remember(initial = true)
                 if (fromEnd && current.height > 0)
                     record(((lastY - start(current)) * 10000 / current.height).toInt().coerceIn(0, 10000), true)
                 if (focus && !covered) paper.Current?.Focus()
@@ -251,6 +268,7 @@ internal class Reading(
         // but express position as the viewport top within just that chapter.
         val line = y + if (paged) 0.5 else 60.0
         val here = sections.lastOrNull { it.height > 0 && start(it) <= line } ?: return
+        turns.Remember()
         val location = ((y - start(here)) * 10000.0 / here.height + 0.5).toInt().coerceIn(0, 10000)
         if (current !== here) {
             current = here
@@ -325,6 +343,7 @@ internal class Reading(
     }
 
     private fun jump(target: ChapterSection, fromEnd: Boolean = false) {
+        turns.ResetPosition()
         problem = ""
         compactToc = false
         loading = false
@@ -393,6 +412,7 @@ internal class Reading(
     }
 
     fun dismissReviewSheet(): Boolean {
+        if (discussion.pictures.dismiss()) return true
         if (!sheetVisible) return false
         reviewSheet.Dismiss()
         return true
@@ -401,7 +421,8 @@ internal class Reading(
     fun navigateBack() {
         when {
             leaving -> return
-            sheetVisible && !discussion.inReplies -> reviewSheet.Dismiss()
+            discussion.pictures.dismiss() -> return
+            sheetVisible && !discussion.hasExpandedReplies -> reviewSheet.Dismiss()
             loading -> cancelLoad()
             problem.isNotEmpty() -> problem = ""
             discussion.visible -> discussion.back()
@@ -420,7 +441,7 @@ internal class Reading(
     }
 
     private fun keyPress(event: KeyEvent) {
-        if (event.IsComposing || event.DefaultPrevented || sheetVisible) return
+        if (event.IsComposing || event.DefaultPrevented || sheetVisible || discussion.pictures.viewing) return
         if (event.HasPrimaryModifier) {
             when (event.PhysicalKey) {
                 PhysicalKey.KeyF -> showSearch()
@@ -490,7 +511,7 @@ internal class Reading(
                 typeControls()
                 symbol("settings", "阅读设置") { toggleSettings() }.id("reading-settings").pressed(showType)
             }
-        }.toolbar("阅读工具").key("reader-bar").covered(sheetVisible, keepVisible = true)
+        }.toolbar("阅读工具").key("reader-bar").covered(sheetVisible || discussion.pictures.viewing, keepVisible = true)
     }
 
     private fun UiScope.settingsWindow() {
@@ -672,6 +693,28 @@ internal class Reading(
             .configureElement { it.TabIndex = 0; it.AriaLabel = "章节正文"; turns.Configure(it) }.onScroll { moved() }
     }
 
+    // Keep both saving and failure states out of the scroll viewport's layout.
+    // Even a brief change in its height triggers a new page alignment.
+    private fun UiScope.syncNotice() {
+        val width = minOf(if (leaving) 184 else 520, pageWidth - 16)
+        val narrow = width < 440
+        HStack(if (narrow) 4 else 8) {
+            Icon(if (leaving) "clock" else "circle-alert").size(16).fixed()
+            if (leaving) Text("正在保存阅读进度").id("reader-status")
+            else {
+                VStack(1) {
+                    Text("进度未同步").bold().single()
+                    Text(saveError).classes("hint").single()
+                }.expanded().css("min-width:0").id("reader-status").configureElement { it.Role = Role.Alert }
+                Button(if (narrow) "重试" else "重试同步") { record(pos, true) }
+                    .classes("command").id("retry-sync").accessibilityLabel("重试同步")
+                Button("直接返回") { back(book) }.classes("quiet command").id("leave-unsynced")
+                symbol("x", "关闭同步提示") { saveError = "" }.id("dismiss-sync")
+            }
+        }.key("sync-notice").id("sync-notice").classes("syncNotice")
+            .width(width).height(if (leaving) 40 else 54).css("left:${(pageWidth - width) / 2}px")
+    }
+
     private fun UiScope.footer() {
         if (compact) {
             HStack(4) {
@@ -728,22 +771,12 @@ internal class Reading(
         effect(turnMode, volumeTurn, showType, covered, discussion.visible, loading, leaving, problem, palette.key, fontPx) { syncTurns() }
         VStack {
             readerToolbar()
-            if (problem.isNotEmpty() || saveError.isNotEmpty() || loading || leaving) {
+            if (problem.isNotEmpty() || loading) {
                 HStack(8) {
-                    val note = when {
-                        leaving -> "正在保存阅读进度"
-                        loading -> "正在加载正文"
-                        problem.isNotEmpty() -> problem
-                        else -> "进度未同步　$saveError"
-                    }
-                    Icon(if (loading || leaving) "clock" else "circle-alert").size(15)
-                    Text(note).single().expanded().id("reader-status")
+                    Icon(if (loading) "clock" else "circle-alert").size(15)
+                    Text(if (loading) "正在加载正文" else problem).single().expanded().id("reader-status")
                     if (loading) Button("取消") { cancelLoad() }.classes("command")
-                    else if (problem.isNotEmpty()) Button("关闭") { problem = "" }.classes("command")
-                    else if (saveError.isNotEmpty()) {
-                        Button("重试同步") { record(pos, true) }.classes("command")
-                        Button("直接返回") { back(book) }.classes("quiet command")
-                    }
+                    else Button("关闭") { problem = "" }.classes("command")
                 }.padding(horizontal=if (compact) 8 else 24).height(if (compact) 48 else 40).fixed().classes("notice")
             }
             HStack {
@@ -752,6 +785,8 @@ internal class Reading(
                     VStack {
                         article()
                         if (paged) node(turns.Layer())
+                        if ((leaving || saveError.isNotEmpty()) && !loading && problem.isEmpty() && !covered && !showType)
+                            syncNotice()
                     }.expanded().fillWidth().classes("paperBody").css("min-height:0;overflow:hidden;position:relative")
                     footer()
                 }.key("reading-pane").expanded().fillHeight().css("min-width:0").covered(covered, keepVisible = sheetVisible)
@@ -759,6 +794,8 @@ internal class Reading(
                 if (discussion.visible) discussion.panel(this, viewport, reviewSheet)
                 if (showType) settingsWindow()
             }.key("reading-body").expanded().css("min-height:0;align-items:stretch;position:relative")
+                .covered(discussion.pictures.viewing, keepVisible = true)
+            if (discussion.pictures.viewing) discussion.pictures.overlay(this, viewport)
         }.screen(appearance, viewport, palette).onKeyDown { keyPress(it) }
     }
 }

@@ -32,6 +32,9 @@ class PageTurns(
     private var lineHeight = 36
     private var paper = Color.White
     private var visibleHeight = Float.MAX_VALUE
+    private val anchor = ReadingAnchor(scroll)
+    val LineWidthChanged get() = anchor.widthChanged
+    private var pageBreak: Double? = null
     private val clock = FrameClock()
     private var pointer = 0L
     private var pressedAt = 0.0
@@ -108,12 +111,25 @@ class PageTurns(
             article.Root?.Input?.ActiveTextInputElement == null && scroll.ViewportSize.Height > 0
     }
 
-    fun Align(wanted: Double, lastPage: Boolean): Double {
+    fun ResetPosition() {
+        anchor.clear()
+        pageBreak = null
+    }
+
+    fun Remember(initial: Boolean = false) {
+        if (!initial || !anchor.valid)
+            anchor.capture(minOf(scroll.ViewportSize.Height, visibleHeight).toDouble())
+    }
+
+    fun Align(fallback: Double, lastPage: Boolean): Double {
         Cancel()
         visibleHeight = Float.MAX_VALUE
         repaint()
+        val line = if (lastPage) null else anchor.resolve(settings.Paged)
+        val wanted = line ?: fallback
+        pageBreak = if (settings.Paged) line else null
         if (!settings.Paged) return wanted
-        val pages = measure(scroll, lineHeight)
+        val pages = measure(scroll, lineHeight, pageBreak)
         if (pages.isEmpty()) return wanted
         val leaf = pages[if (lastPage) pages.lastIndex else locate(pages, wanted)]
         visibleHeight = leaf.height
@@ -212,7 +228,7 @@ class PageTurns(
 
     private fun prepare(forward: Boolean, origin: Float): Boolean {
         direction = if (forward) -1 else 1
-        val pages = measure(scroll, lineHeight)
+        val pages = measure(scroll, lineHeight, pageBreak)
         val i = locate(pages, scroll.OffsetY)
         val next = pages.getOrNull(i - direction) ?: return false
         destination = next

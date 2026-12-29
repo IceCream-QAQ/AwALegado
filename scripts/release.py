@@ -4,12 +4,13 @@ import hashlib
 import os
 from pathlib import Path
 
+from sign_android import RELEASE_APK, fingerprint
 from versioning import build_version, git, nearest_tag, revision_version
 
 
 def expected_files():
     files = {"AwALegado-windows-amd64.exe", "AwALegado-macos-arm64.dmg",
-             "AwALegado-macos-arm64.app.tar", "AwALegado-android-arm64-debug.apk",
+             "AwALegado-macos-arm64.app.tar", RELEASE_APK,
              "AwALegado-ios-arm64-unsigned.ipa"}
     for arch in ("amd64", "aarch64"):
         stem = f"AwALegado-linux-{arch}"
@@ -20,7 +21,7 @@ def expected_files():
     return files
 
 
-def checksums(folder):
+def checksums(folder, signed_apk_sha256):
     expected = expected_files()
     actual = {path.name for path in folder.iterdir()}
     if actual != expected:
@@ -30,7 +31,10 @@ def checksums(folder):
         path = folder / name
         if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
             raise ValueError(f"Invalid release asset: {name}")
-        rows.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {name}\n")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if name == RELEASE_APK and digest != signed_apk_sha256:
+            raise ValueError("APK differs from the verified Android signing job output")
+        rows.append(f"{digest}  {name}\n")
     return "".join(rows)
 
 
@@ -65,7 +69,9 @@ def main():
         raise ValueError("Release tag or commit count differs from the build jobs")
     repo_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
     notes = changelog(repo_url, version)
-    manifest = checksums(args.assets)
+    cert = fingerprint(os.environ.get("ANDROID_CERT_SHA256", ""))
+    notes += f"\n## Android\n\nAPK 签名证书 SHA-256 为 `{cert}`。\n"
+    manifest = checksums(args.assets, os.environ.get("ANDROID_APK_SHA256", ""))
     args.notes.write_text(notes, encoding="utf-8")
     (args.assets / "SHA256SUMS").write_text(manifest, encoding="utf-8")
     print(f"Verified {len(expected_files())} packages for v{version.name} (build {version.build})")

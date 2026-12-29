@@ -99,6 +99,12 @@ button:disabled { opacity:0.38; cursor:default; }
 .check { border-radius:4px; width:15px; height:15px; border:1px solid #a3a3a3; align-items:center; justify-content:center; }
 .check.checked { border-color:var(--primary); background-color:var(--primary); color:var(--inverse); }
 .notice { background-color:var(--message); color:var(--foreground); font-size:13px; line-height:19px; }
+.syncNotice { position:absolute; top:8px; z-index:2; align-items:center; justify-content:center;
+  padding:0 6px 0 12px; border:1px solid var(--line); border-radius:12px;
+  background-color:var(--surface); color:var(--foreground); font-size:13px;
+  box-shadow:0 3px 12px #0000001f; }
+.compact .syncNotice .command { height:44px; min-width:44px; padding:0 6px; font-size:14px; }
+.compact .syncNotice .symbol { width:44px; height:44px; }
 .toolbar { height:54px; flex-shrink:0; padding:0 21px; border-bottom:1px solid var(--line); }
 .sidebar { background-color:var(--sidebar); border-right:1px solid var(--line); flex-shrink:0; height:100%; }
 .sidebarLabel { color:var(--muted); font-size:12px; font-weight:500; padding:0 9px; }
@@ -127,6 +133,10 @@ button:disabled { opacity:0.38; cursor:default; }
 .comment { padding:0 6px; height:28px; color:var(--secondary); border-radius:7px; }
 .comment:hover, .selectedComment { background-color:var(--selected); color:var(--foreground); }
 .commentBody { font-size:14px; line-height:22px; overflow-wrap:anywhere; }
+.commentPicture { display:flex; max-width:100%; overflow:hidden; border-radius:8px; margin:5px 0; background-color:var(--soft); }
+#picture-viewer { position:fixed; top:0; left:0; width:100%; height:100%; z-index:10; background-color:#101010f5; }
+.pictureBackdrop, .pictureBackdrop:hover, .pictureBackdrop:active { background-color:transparent; border-radius:0; padding:12px; }
+.pictureClose, .pictureClose:hover { position:absolute; top:10px; right:10px; color:white; border-radius:22px; background-color:#242424c0; }
 .avatar { align-items:center; justify-content:center; background-color:var(--selected); color:var(--secondary); }
 
 .settingsPanel { position:relative; z-index:1; background-color:var(--canvas); border:1px solid var(--line); border-radius:16px;
@@ -168,6 +178,9 @@ button:disabled { opacity:0.38; cursor:default; }
 .compact .row { padding:0; height:78px; }
 .compact .panel { background-color:var(--canvas); border:none; }
 .compact .comment { height:44px; min-width:44px; font-size:13px; padding:0 3px; }
+/* Keep the 44px touch target while fitting the button into a normal line. */
+.inlineReview .comment { display:inline-flex; vertical-align:middle; height:44px; min-width:44px;
+  margin:-13px 0 -7px; padding:0 4px; line-height:16px; white-space:nowrap; user-select:none; }
 .compact .commentBody { font-size:16px; line-height:25px; }
 .panel { position:absolute; top:0; left:0; width:100%; height:100%; }
 """
