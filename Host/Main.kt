@@ -862,12 +862,19 @@ private fun preview(args: Array<String>) {
         click("night")
         click("sans")
         click("song")
-        showToc()
-        check(checkNotNull(find("chapter-search")).Focus())
+        // On a tablet the directory can stay mounted behind reading settings.
+        // Exercise the real Find command instead of focusing an inert input.
+        if (find("settings-panel") != null && find("chapters") != null)
+            check(find("chapter-search")?.IsInert == true)
+        check(checkNotNull(find("song")).Focus())
+        primary(PhysicalKey.KeyF)
+        waitFor("chapter-search")
         pump()
+        check(find("settings-panel") == null && find("chapter-search")?.IsFocused == true) {
+            "Find must dismiss reading settings and focus chapter search"
+        }
         checkField("chapter-search", dark = true)
         click("toc")
-        if (find("size") != null && find("typeset") != null) click("typeset")
         pump()
         saveFrame(host, "$prefix-night.png")
         click("back")

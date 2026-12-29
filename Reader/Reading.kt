@@ -533,8 +533,11 @@ internal class Reading(
     }
 
     private fun showSearch() {
+        if (sheetVisible || notes.visible || discussion.pictures.viewing) return
+        // A docked directory stays mounted but is inert while settings is open.
+        showType = false
         if (!tocVisible) toggleToc()
-        Root?.RequestAfterLayout { filter.Current?.Focus() }
+        Root?.RequestAfterLayout { if (IsMounted && !floatingPanel) filter.Current?.Focus() }
     }
 
     fun dismissReviewSheet(): Boolean {
