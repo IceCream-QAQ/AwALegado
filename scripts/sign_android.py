@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import ssl
 import subprocess
 import tempfile
 
@@ -43,8 +44,13 @@ def check_manifest(badging, version):
 
 
 def check_signer(report, expected):
-    digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)", report, re.M)
-    if "android debug" in report.lower() or len(digests) != 1 or fingerprint(digests[0]) != expected:
+    # Build Tools 37 changed "Signer #1" to "V3.0 Signer:". Pin the actual
+    # verified certificate instead of parsing a version-specific digest label.
+    certificates = re.findall(r"^-----BEGIN CERTIFICATE-----\n.*?^-----END CERTIFICATE-----$", report, re.M | re.S)
+    if len(certificates) != 1 or "Number of signers: 1" not in report.splitlines():
+        raise ValueError("Expected a single Android signer and certificate")
+    der = ssl.PEM_cert_to_DER_cert(certificates[0])
+    if "android debug" in report.lower() or hashlib.sha256(der).hexdigest() != expected:
         raise ValueError("Unexpected Android signing certificate")
     if not re.search(r"^Verified using v2 scheme .*: true$", report, re.M):
         raise ValueError("Missing APK v2 signature for Android 7")
@@ -84,7 +90,8 @@ def sign(source, destination, version):
                        env={**os.environ, "ANDROID_KEYSTORE_PASSWORD": password},
                        stdin=subprocess.DEVNULL, check=True)
         key.unlink()
-        report = subprocess.check_output([signer, "verify", "--verbose", "--print-certs", apk], text=True)
+        report = subprocess.check_output([signer, "verify", "--verbose", "--print-certs", "--print-certs-pem", apk],
+                                         text=True)
         check_signer(report, expected)
         subprocess.run([tools / "zipalign", "-c", "-P", "16", "4", apk], check=True)
         apk.replace(destination)

@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import ssl
 import sys
 import tempfile
 import unittest
@@ -84,16 +85,20 @@ class HistoryTests(unittest.TestCase):
 
 class SigningTests(unittest.TestCase):
     def test_only_the_expected_release_certificate_is_accepted(self):
-        expected = "ab" * 32
-        self.assertEqual(sign_android.fingerprint(":".join(["AB"] * 32)), expected)
-        report = ("Verified using v2 scheme (APK Signature Scheme v2): true\n"
-                  "Signer #1 certificate DN: CN=AwALegado\n"
-                  f"Signer #1 certificate SHA-256 digest: {expected}\n")
-        sign_android.check_signer(report, expected)
-        for invalid in (report.replace("true", "false"), report.replace("AwALegado", "Android Debug"),
-                        report.replace(expected, "00" * 32), report + report.replace("#1", "#2")):
-            with self.subTest(report=invalid), self.assertRaises(ValueError):
-                sign_android.check_signer(invalid, expected)
+        self.assertEqual(sign_android.fingerprint(":".join(["AB"] * 32)), "ab" * 32)
+        cert = ssl.DER_cert_to_PEM_cert(b"fixture certificate")
+        expected = hashlib.sha256(b"fixture certificate").hexdigest()
+        for prefix in ("Signer #1", "V3.0 Signer:"):
+            report = ("Verified using v2 scheme (APK Signature Scheme v2): true\n"
+                      "Number of signers: 1\n"
+                      f"{prefix} certificate DN: CN=AwALegado\n"
+                      f"{prefix} certificate SHA-256 digest: {expected}\n{cert}")
+            sign_android.check_signer(report, expected)
+            for invalid in (report.replace("true", "false"), report.replace("AwALegado", "Android Debug"),
+                            report.replace(cert, ssl.DER_cert_to_PEM_cert(b"wrong certificate")),
+                            report.replace("signers: 1", "signers: 2"), report.replace(cert, ""), report + cert):
+                with self.subTest(report=invalid), self.assertRaises(ValueError):
+                    sign_android.check_signer(invalid, expected)
 
     def test_apk_matches_the_build(self):
         version = Version("0.7.0-rc.1", "29")
