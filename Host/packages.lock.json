@@ -477,6 +477,7 @@
           "AwALegado.Paging": "[0.7.0, )",
           "AwALegado.Verification": "[0.7.0, )",
           "AwAUI.Media": "[0.3.8, 0.3.8]",
+          "AwAUI.Render": "[0.3.8, 0.3.8]",
           "DotKt.Stdlib": "[0.9.37, )",
           "evil-kt.kAwA": "[0.1.0-preview.1, 0.1.0-preview.1]",
           "evil-kt.kAwA.Icons": "[0.1.0-preview.1, 0.1.0-preview.1]"

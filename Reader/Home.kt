@@ -111,7 +111,21 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
             if (it == AwAUI.Platform.AppLifecycle.Active && (screen == "reading" || screen == "shelf"))
                 session?.Notes?.Resume(shelf)
         }
-        releaseListeners = { stopMeasuring(); keys.close(); pointer.close(); lifecycle.close() }
+        val images = root.Images.Loaded.subscribe { source, error ->
+            if (source is ReaderImage) {
+                source.failed = error != null
+                source.ready = error == null
+            }
+        }
+        val layout = root.LayoutCompleted.subscribe {
+            val connection = session
+            if (connection != null && screen == "shelf") model.covers.layout(connection, model.bookList.Current)
+            else model.covers.clear()
+        }
+        releaseListeners = {
+            stopMeasuring(); keys.close(); pointer.close(); lifecycle.close()
+            images.close(); layout.close()
+        }
         val vault = deviceStore ?: PlatformLoginStore(root.Platform.SecureStorage)
         storage = vault
         canRemember = vault.IsSupported
@@ -222,6 +236,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     }
 
     fun close() {
+        model.covers.clear()
         reader?.stopVoice()
         endLogin()
         previous?.Dispose()

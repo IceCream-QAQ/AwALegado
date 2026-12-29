@@ -172,13 +172,7 @@ internal class Reading(
                 if (moreRoom && restoring) locatePage(false)
             }
         }
-        val pictures = root.Images.Loaded.subscribe { source, error ->
-            if (source is ReviewPicture) {
-                source.failed = error != null
-                source.ready = error == null
-            }
-        }
-        releaseLayout = { listener.close(); pictures.close(); selectionChange.close() }
+        releaseLayout = { listener.close(); selectionChange.close() }
         settings.Orientation?.Request(phonePortrait)
         preloadNeighbours()
         locatePage(true)

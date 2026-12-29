@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import wave
+import zipfile
 from urllib.parse import quote
 from urllib.request import Request, build_opener, ProxyHandler
 
@@ -21,7 +22,7 @@ BASE = "http://127.0.0.1:18955"
 HTTP = build_opener(ProxyHandler({}))
 
 
-def request(path, body=None, headers=None):
+def request(path, body=None, headers=None, method=None):
     headers = dict(headers or {})
     if body is not None:
         if isinstance(body, bytes):
@@ -29,7 +30,7 @@ def request(path, body=None, headers=None):
         else:
             headers["Content-Type"] = "application/json"
             body = json.dumps(body).encode()
-    with HTTP.open(Request(BASE + path, body, headers), timeout=10) as response:
+    with HTTP.open(Request(BASE + path, body, headers, method=method), timeout=10) as response:
         return json.load(response)
 
 
@@ -41,6 +42,19 @@ class Voices(BaseHTTPRequestHandler):
         if any(self.headers.get(k) for k in ("Cookie", "Authorization", "X-API-Key", "X-Client-Id")):
             self.server.leaked = True
             self.send_error(403)
+            return
+        if self.path.endswith(".png"):
+            self.server.images.append(self.path)
+            if self.path.startswith("/broken"):
+                data = b"not a picture"
+            else:
+                image = "Paper.png" if self.path == "/custom.png" else "awalegado.png"
+                data = (ROOT / "assets" / image).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
             return
         self.server.requests.append(self.path)
         if self.path == "/reply.wav" and self.server.requests.count(self.path) % 2:
@@ -58,28 +72,49 @@ class Voices(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def covered_epub():
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as epub:
+        epub.writestr("mimetype", "application/epub+zip")
+        epub.writestr("META-INF/container.xml", """<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0">
+            <rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
+        epub.writestr("book.opf", """<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>一场春雪</dc:title>
+            <meta name="cover" content="cover"/></metadata><manifest>
+            <item id="cover" properties="cover-image" href="cover.png" media-type="image/png"/>
+            <item id="one" href="one.xhtml" media-type="application/xhtml+xml"/></manifest>
+            <spine><itemref idref="one"/></spine></package>""")
+        epub.writestr("one.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>春雪</h1><p>天色渐亮。</p></body></html>')
+        epub.writestr("cover.png", (ROOT / "assets/awalegado.png").read_bytes())
+    return stream.getvalue()
+
+
 def verify(binary, out, size, voices, native_audio):
     credentials = dict(username="reader" + secrets.token_hex(3), password=secrets.token_urlsafe(18))
     auth = request("/api/auth/register", credentials)
     bearer = {"Authorization": "Bearer " + auth["token"]}
+    # Only this throwaway loopback server and disposable database use our
+    # synthetic source. Its image proxy needs to reach the test media host.
+    request("/api/admin/settings", {"privateNetworkAllowlist": "127.0.0.1"}, bearer, method="PUT")
     key = request("/api/apikeys", {"name": "AwALegado test"}, bearer)["key"]
     paragraph = "一早醒来，雾从山的另一面慢慢升起来。远处的帆船在水面留下浅浅的线。\n沿着小路走到村口，旧书店正卸下最后一扇木门。\n"
     text = "\n".join(
         f"第{i}章  {title}\n\n" + paragraph * 24
         for i, title in enumerate(["山光", "夜航", "春日"], 1)
     )
-    for name in ["湖上的来信", "一场春雪"]:
-        book = request("/api/shelf/local?name=" + quote(name + ".txt"), text.encode(), bearer)
-        if book["totalChapterNum"] != 3:
-            raise RuntimeError("Unexpected TXT chapter detection")
-    # The fixture links only to our separate loopback audio server.
+    book = request("/api/shelf/local?name=" + quote("湖上的来信.txt"), text.encode(), bearer)
+    assert book["totalChapterNum"] == 3
+    epub = request("/api/shelf/local?name=" + quote("一场春雪.epub"), covered_epub(), bearer)
+    assert epub["coverUrl"].startswith("/api/shelf/2/local/cover")
+    # The only remote images and recordings are served from loopback.
     origin = "https://test.invalid"
+    media = f"http://127.0.0.1:{voices.server_port}"
     image = "data:image/png;base64," + b64encode((ROOT / "assets/awalegado.png").read_bytes()).decode()
     script = (ROOT / "Tests/review-fixture.js").read_text().replace("__IMAGE__", image)
     source = dict(bookSourceUrl=origin, bookSourceName="本机评论测试", bookSourceType=0,
-                  mainJs=script.replace("__VOICE__", f"http://127.0.0.1:{voices.server_port}"))
+                  mainJs=script.replace("__VOICE__", media))
     sid = request("/api/sources", {"source": json.dumps(source)}, bearer)["id"]
-    info = request("/api/shelf/open", dict(bookUrl=origin+"/book", name="雾中邮路",
+    info = request("/api/shelf/open", dict(bookUrl=origin+"/book", name="雾中邮路", coverUrl=media+"/unused.png",
                    author="渡口", sourceId=sid, inShelf=True), bearer)
     assert info["id"] == 3 and info["hasReview"]
     # Exercise the authenticated proxy without fetching anything on the Internet.
@@ -91,24 +126,35 @@ def verify(binary, out, size, voices, native_audio):
     assert summary["counts"]["2"] == 3 and summary["counts"]["-1"] == 3
     end = request("/api/shelf/3/review/0/detail?para=-2&page=1", headers=bearer)["items"]
     assert len(end) == 32 and end[0].get("imageUrl") == image and not end[0].get("content")
-    sequence = request("/api/shelf/open", dict(bookUrl=origin+"/scroll", name="十二座桥",
+    sequence = request("/api/shelf/open", dict(bookUrl=origin+"/scroll", name="十二座桥", coverUrl=media+"/source.png",
                        author="渡口", sourceId=sid, inShelf=True), bearer)
     assert sequence["id"] == 4 and sequence["totalChapterNum"] == 12
+    for book, path, art in [(3, "/book", "/custom.png"), (4, "/scroll", "/broken.png")]:
+        result = request(f"/api/shelf/{book}/cover", dict(bookUrl=origin+path, sourceId=sid), bearer)
+        assert result["customCoverUrl"] == media+art
     with HTTP.open(BASE + "/openapi/openapi.yaml", timeout=10) as doc:
         spec = doc.read()
         marks = b"/books/{id}/highlights:" in spec
         reviews = b"/books/{id}/review/{index}/detail:" in spec
-    env = {**os.environ, "AWALEGADO_TEST_ANNOTATIONS": "1" if marks else "0",
+    env = {**os.environ, "AWALEGADO_TEST_PICTURES": "1", "AWALEGADO_TEST_ANNOTATIONS": "1" if marks else "0",
            "AWALEGADO_TEST_VOICE": "native" if native_audio else "headless",
            "AWALEGADO_TEST_REVIEWS": "1" if reviews else "0"}
     subprocess.run([binary, "--check-local", str(out / "live"), *size], check=True, timeout=90,
                    env={**env, "AWALEGADO_TEST_KEY": key})
+    def verify_images():
+        assert "/unused.png" not in voices.images and not voices.leaked, voices.images
+        for path in ["/custom.png", "/broken.png", "/source.png"]:
+            assert path in voices.images, (path, voices.images)
+        voices.images.clear()
+    verify_images()
     if marks:
         assert len(request("/api/shelf/1/bookmarks", headers=bearer)) == 1
         assert request("/api/shelf/1/highlights", headers=bearer)[0]["note"] == "窗前"
     subprocess.run([binary, "--check-account", str(out / "account"), *size], check=True, timeout=90,
                    env={**env, "AWALEGADO_TEST_USER": credentials["username"],
                         "AWALEGADO_TEST_PASSWORD": credentials["password"]})
+    verify_images()
+    print("PASS custom and fallback covers, no forwarded app credentials")
     expected = ["/comment.wav", "/preview.wav", "/reply.wav", "/reply.wav"]
     expected += ["/chapter.wav"] * (3 if native_audio else 5)
     assert not voices.leaked and voices.requests == expected * (2 if reviews else 1), voices.requests
@@ -164,6 +210,7 @@ def main():
                     raise TimeoutError("Server startup timeout")
                 with ThreadingHTTPServer(("127.0.0.1", 0), Voices) as voices:
                     voices.requests = []
+                    voices.images = []
                     voices.leaked = False
                     thread = threading.Thread(target=voices.serve_forever, daemon=True)
                     thread.start()

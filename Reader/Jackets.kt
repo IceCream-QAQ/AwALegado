@@ -1,11 +1,11 @@
 package awalegado
 
 import AwAUI.Svg.SvgDocument
+import Legado.Book
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
-// The open API has no image proxy for API keys. Draw covers locally and keep
-// the server address and credentials away from external book sources.
+// Stable local illustrations also serve as placeholders while loading.
 private fun artwork(w: Int, h: Int, paths: String) = SvgDocument.Parse(
     """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 $w $h" width="$w" height="$h">$paths</svg>""")
 
@@ -70,17 +70,23 @@ private val jackets = listOf(
         <g fill="#eeeeee"><circle cx="78" cy="72" r="10"/><circle cx="92" cy="71" r="9"/><circle cx="84" cy="60" r="9"/></g><circle cx="84" cy="69" r="6" fill="#8f8f8f"/>""")
 )
 
-internal fun UiScope.jacket(id: Long, name: String, w: Int, mini: Boolean = false) {
-    val slot = ((id - 1) % jackets.size).toInt()
+internal fun UiScope.jacket(book: Book, covers: ThumbnailList, w: Int, mini: Boolean = false) {
+    val position = covers.bind(book, book.Id, book.CustomCoverUrl, book.CoverUrl)
+    val image = position?.image
+    val name = book.Name
+    val slot = ((book.Id - 1) % jackets.size).toInt()
     val h = (w * 17 + 6) / 12
-    ZStack(Alignment.top) {
-        Icon(jackets[slot]).width(w).height(h)
-        if (!mini) {
+    val frame = ZStack(Alignment.top) {
+        if (image?.ready != true) Icon(jackets[slot]).width(w).height(h)
+        if (!mini && image?.ready != true) {
             Text(if (name.length > 10) name.take(9) + "…" else name).classes("serif").bold()
                 .fontSize(if (name.length > 5) (w / 8).coerceIn(12, 15) else (w / 7).coerceIn(13, 17)).width(w * 4 / 5)
                 .css("text-align:center;margin-top:${w / 5}px;line-height:20px")
                 .foregroundColor(Color(if (slot % 2 == 0) "#171717" else "#ffffff"))
         }
+        if (image != null && !image.failed) Image(image).key("artwork").id("cover-${book.Id}")
+            .width(w).height(h).css("object-fit:cover").accessibilityLabel("《$name》封面")
     }.width(w).height(h).fixed().css(if (mini) "border-radius:2px;overflow:hidden" else
         "border-radius:2px 5px 5px 2px;overflow:hidden;box-shadow:0 3px 6px #0000001a")
+    if (position != null) frame.ref(position.bounds)
 }

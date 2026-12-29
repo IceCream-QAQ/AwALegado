@@ -14,6 +14,16 @@
           "AwAUI.UI": "0.3.8"
         }
       },
+      "AwAUI.Render": {
+        "type": "Direct",
+        "requested": "[0.3.8, 0.3.8]",
+        "resolved": "0.3.8",
+        "contentHash": "+LMIGxsSyr7zfIHnqhElaYfYME+6svGcEBoU5mGYgAVN0HXs2w+SoiqgQGj6nVvbnKqv+W+tEwlcm7GW055n4w==",
+        "dependencies": {
+          "AwAUI.Graphics": "0.3.8",
+          "AwAUI.Scene": "0.3.8"
+        }
+      },
       "DotKt.Stdlib": {
         "type": "Direct",
         "requested": "[0.9.37, )",

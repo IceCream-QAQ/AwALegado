@@ -3,7 +3,10 @@ var config = { bookSourceUrl: "https://test.invalid", bookSourceName: "本机评
 var picture = "__IMAGE__";
 var audio = "__VOICE__";
 var emoji = '<img class="emoji" alt="书" src="' + picture + '">';
-function search() { return [{name: "雾中邮路", author:"渡口", bookUrl:"https://test.invalid/book"}]; }
+function search() { return [
+    {name: "雾中邮路", author:"渡口", bookUrl:"https://test.invalid/book", coverUrl:audio+'/custom.png'},
+    {name: "十二座桥", author:"渡口", bookUrl:"https://test.invalid/scroll", coverUrl:audio+'/broken.png'}
+]; }
 function getChapters(book) {
     if (book.bookUrl.indexOf("/scroll") >= 0) {
         var chapters = [];

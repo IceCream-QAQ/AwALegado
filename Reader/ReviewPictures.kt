@@ -14,7 +14,7 @@ import awaui.kotlin.icons.Icon
 
 // The UI cache owns the decoded bitmap, including release after the last
 // frame. A new source gets a private key, even across logins to the same site.
-internal class ReviewPicture(private val bytes: UByteArray) : ImageSource() {
+internal class ReaderImage(private val bytes: UByteArray, private val maxSide: Int = 0) : ImageSource() {
     override val Key: Any = Any()
     override val PreferAsync get() = true
     var width = 0
@@ -25,7 +25,7 @@ internal class ReviewPicture(private val bytes: UByteArray) : ImageSource() {
     var failed by state(false)
 
     override fun Load(context: ImageLoadContext): ImageContent {
-        val bitmap = ImageDecoder.Decode(bytes, 12_000_000L)
+        val bitmap = if (maxSide > 0) thumbnailBitmap(bytes, maxSide) else ImageDecoder.Decode(bytes, 12_000_000L)
         width = bitmap.Width
         height = bitmap.Height
         return ImageContent.FromBitmap(bitmap, true)
@@ -33,7 +33,7 @@ internal class ReviewPicture(private val bytes: UByteArray) : ImageSource() {
 }
 
 private class PictureRequest(val part: ReviewPart) {
-    var source by state<ReviewPicture?>(null)
+    var source by state<ReaderImage?>(null)
     var failed by state(false)
     var needed = false
     var width = 0
@@ -42,7 +42,7 @@ private class PictureRequest(val part: ReviewPart) {
 
     fun load(reviews: ChapterReviews) {
         if (source != null || cancel != null || failed) return
-        cancel = reviews.Image(part, { cancel = null; source = ReviewPicture(it) }, { cancel = null; failed = true })
+        cancel = reviews.Image(part, { cancel = null; source = ReaderImage(it) }, { cancel = null; failed = true })
     }
 
     fun release() {
@@ -70,7 +70,7 @@ internal class ReviewPictures {
     val list = ref()
     private val bodies = mutableMapOf<ReviewItem, ReviewBody>()
     private val pictures = mutableMapOf<String, PictureRequest>()
-    private var enlarged by state<ReviewPicture?>(null)
+    private var enlarged by state<ReaderImage?>(null)
     val viewing get() = enlarged != null
 
     fun clear() {

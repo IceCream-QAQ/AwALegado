@@ -10,5 +10,6 @@
     <PackageReference Include="evil-kt.kAwA" Version="[0.1.0-preview.1]" />
     <PackageReference Include="evil-kt.kAwA.Icons" Version="[0.1.0-preview.1]" />
     <PackageReference Include="AwAUI.Media" Version="[0.3.8]" />
+    <PackageReference Include="AwAUI.Render" Version="[0.3.8]" />
   </ItemGroup>
 </Project>

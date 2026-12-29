@@ -10,6 +10,8 @@ import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
 internal class ShelfModel(val viewport: Viewport) {
+    val covers = ThumbnailList(true)
+    val bookList = ref()
     var updates: UpdateDialog? = null
     var query by state("")
     var listing by state(false)
@@ -230,10 +232,10 @@ private fun UiScope.featured(book: Book, sample: Boolean, m: ShelfModel, open: (
     }.height(if (compact) 160 else 166).fillWidth().css("background-color:var(--soft);overflow:hidden;border-radius:11px").fixed()
 }
 
-private fun UiScope.tile(book: Book, width: Int, compact: Boolean, open: (Book) -> Unit) {
+private fun UiScope.tile(book: Book, width: Int, compact: Boolean, covers: ThumbnailList, open: (Book) -> Unit) {
     Button(action = { open(book) }) {
         VStack {
-            jacket(book.Id, book.Name, width)
+            jacket(book, covers, width)
             Text(book.Name).fontSize(14).css("font-weight:600;width:100%;margin-top:11px").single()
             val meta = if (!book.IsText) "非文字书" else if (book.Started) "已读 ${book.Percent}%" else "共 ${book.TotalChapterNum} 章"
             Text(if (compact) (if (book.Started) meta else book.Author.orEmpty().ifBlank { meta })
@@ -244,11 +246,11 @@ private fun UiScope.tile(book: Book, width: Int, compact: Boolean, open: (Book) 
         .height(if (compact) width * 17 / 12 + 56 else 233)
 }
 
-private fun UiScope.row(book: Book, compact: Boolean, open: (Book) -> Unit) {
+private fun UiScope.row(book: Book, compact: Boolean, covers: ThumbnailList, open: (Book) -> Unit) {
     val chapter = book.DurChapterTitle.orEmpty().ifBlank { "共 ${book.TotalChapterNum} 章" }
     Button(action = { open(book) }) {
         HStack(if (compact) 10 else 14) {
-            jacket(book.Id, book.Name, if (compact) 42 else 26, true)
+            jacket(book, covers, if (compact) 42 else 26, true)
             VStack(3) {
                 Text(book.Name).fontSize(if (compact) 16 else 14).bold().single()
                 val author = book.Author.orEmpty().ifBlank { book.OriginName.orEmpty() }
@@ -353,9 +355,9 @@ internal fun UiScope.library(
                                 } else symbol("trash-2", "移除《${book.Name}》") { m.removing = book.Id }
                             }.key(book.Id).fillWidth().fixed().css("padding:8px 0;border-bottom:1px solid var(--line)")
                         } else if (m.listing) {
-                            VStack(spacing=2) { for (book in visible) row(book, compact, open) }.fixed()
+                            VStack(spacing=2) { for (book in visible) row(book, compact, m.covers, open) }.fixed()
                         } else {
-                            Grid(columns=columns, spacing=gap) { for (book in visible) tile(book, coverWidth, compact, open) }.fixed()
+                            Grid(columns=columns, spacing=gap) { for (book in visible) tile(book, coverWidth, compact, m.covers, open) }.fixed()
                         }
                         if (last > 0) {
                             HStack(16) {
@@ -365,7 +367,7 @@ internal fun UiScope.library(
                             }.fixed().css("justify-content:center;margin-top:16px")
                         }
                     }.fillWidth().fixed().css("padding:${gutter}px ${gutter}px 26px;max-width:1500px")
-                }.expanded().key("books-${m.category}-$index-${m.listing}-$query").css("min-height:0;align-items:center")
+                }.expanded().ref(m.bookList).key("books-${m.category}-$index-${m.listing}-$query").css("min-height:0;align-items:center")
             }.expanded().fillWidth().css("min-height:0").covered(drawer)
             if (drawer) librarySidebar(m, appearance, connection, recent, logout, open)
         }.key("shelf-content").expanded().fillHeight().css("min-width:0;position:relative")

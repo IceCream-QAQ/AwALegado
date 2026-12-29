@@ -449,6 +449,24 @@ private fun preview(args: Array<String>) {
             waitFor("shelf")
             println("PASS bidirectional short chapters, volume skip, three sections, error and retry at either end")
         }
+        val withPictures = live && System.Environment.GetEnvironmentVariable("AWALEGADO_TEST_PICTURES") == "1"
+        fun decoded(id: String) {
+            for (i in 0..250) {
+                pump()
+                val image = find(id) as? ImageElement ?: continue
+                val bitmap = image.Content?.Bitmap ?: continue
+                if (image.BoundingRect.Width <= 0) continue
+                val size = maxOf(bitmap.Width, bitmap.Height)
+                when (id) {
+                    "cover-3" -> check(size == 576) { "Wrong custom cover size $size" }
+                    "cover-4", "cover-2" -> check(size == 256)
+                    else -> check(size in 1..96) { "Wrong avatar size $size" }
+                }
+                return
+            }
+            saveFrame(host, "$prefix-$id-missing.png")
+            error("No decoded thumbnail for $id")
+        }
         fun checkVoices() {
             fun state(id: String, label: String) {
                 for (i in 0..360) {
@@ -797,6 +815,12 @@ private fun preview(args: Array<String>) {
             click("sample")
         }
         waitFor("shelf")
+        if (withPictures) {
+            decoded("cover-3")
+            decoded("cover-4")
+            if (jwt) decoded("cover-2") else check(find("cover-2") == null)
+            saveFrame(host, "$prefix-covers.png")
+        }
         saveFrame(host, "$prefix-shelf.png")
         if (live) check(!app.navigateBack()) { "System back must not disconnect a real account" }
         primary(PhysicalKey.KeyF)
@@ -840,6 +864,11 @@ private fun preview(args: Array<String>) {
         check(find("grid")?.HasClass("selected") == true)
         click("list")
         click("sort")
+        if (withPictures) {
+            decoded("cover-3")
+            decoded("cover-4")
+            println("PASS decoded covers in grid and list, account=$jwt")
+        }
         saveFrame(host, "$prefix-list.png")
         click("sort")
         click("grid")
