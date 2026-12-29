@@ -59,6 +59,7 @@ class Launcher {
         }
         val smoke = args.firstOrNull() == "--window-check"
         val app = Home(smoke)
+        if (!smoke) app.enableUpdates()
         try {
             application {
                 name = "AwALegado"
@@ -87,6 +88,7 @@ private fun preview(args: Array<String>) {
     val h = args.getOrNull(3)?.toInt() ?: 720
     val jwt = args.first() == "--check-account"
     val live = jwt || args.first() == "--check-local"
+    if (!live && args.size == 2) checkUpdates(prefix)
     val voices = System.Environment.GetEnvironmentVariable("AWALEGADO_TEST_VOICE")
     val mock = if (live && voices == "headless") HeadlessMediaBackend() else null
     if (mock != null) {

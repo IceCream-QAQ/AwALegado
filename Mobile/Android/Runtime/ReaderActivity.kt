@@ -96,6 +96,7 @@ abstract class ReaderActivity : AwAUIActivity(), IVolumeButtons {
         // Keep the peer alive while AwAUI borrows the surface's JNI handle.
         renderingSurface = (context.Platform as? AndroidPlatform)?.CurrentWindow?.View?.Holder?.Surface
         val app = Home(false, AndroidLoginStore(ApplicationContext ?: this))
+        app.enableUpdates(AndroidUpdateDestination(this))
         home = app
         val settings = app.readingOptions()
         settings.Buttons = this

@@ -69,6 +69,7 @@ button:disabled { opacity:0.38; cursor:default; }
 .label { color:var(--foreground); font-size:13px; font-weight:600; }
 .note { color:var(--muted); font-size:13px; line-height:20px; }
 .hint { color:var(--muted); font-size:12px; line-height:18px; }
+.releaseBody { color:var(--secondary); font-size:14px; line-height:22px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .h1 { color:var(--foreground); font-size:23px; font-weight:700; letter-spacing:-0.4px; }
 .heading { font-size:16px; font-weight:600; }
 .serif { font-family:"Songti SC","STSong","Noto Serif CJK SC","PingFang SC",serif; }

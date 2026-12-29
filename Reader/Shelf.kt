@@ -10,6 +10,7 @@ import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
 internal class ShelfModel(val viewport: Viewport) {
+    var updates: UpdateDialog? = null
     var query by state("")
     var listing by state(false)
     var byName by state(false)
@@ -115,6 +116,7 @@ private fun UiScope.libraryGroups(m: ShelfModel, sorted: Array<Book>, open: (Boo
 }
 
 private fun UiScope.libraryAccount(m: ShelfModel, appearance: Appearance, connection: Session, logout: () -> Unit) {
+    m.updates?.entry(this)
     HStack {
         Text("外观").classes("secondary")
         Spacer()

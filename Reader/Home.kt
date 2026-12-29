@@ -58,14 +58,24 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     private var shelf by state(emptyArray<Book>())
     private val viewport = Viewport()
     private val model = ShelfModel(viewport)
+    private val updates get() = model.updates
+    private val updateVisible get() = updates?.visible == true && (screen == "connect" || screen == "shelf") &&
+        !storageBusy && busy.isEmpty() && verification == null
+
     private val appearance = Appearance()
     private val keyField = ref()
     private val formScroll = scrollController()
     private val artwork = ImageSource.FromBytes(Session.Artwork, "paper")
     private var storage: LoginStore? = null
 
+    fun enableUpdates(destination: UpdateDestination? = null, client: ReleaseClient? = null) {
+        val target = UpdateTarget.Current() ?: return
+        model.updates = UpdateDialog(client ?: ReleaseClient(target)).also { it.destination = destination }
+    }
+
     private var releaseListeners: () -> Unit = {}
     override fun onDisappear() {
+        updates?.detach()
         releaseListeners()
         appearance.detach()
         storage = null
@@ -75,6 +85,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     override fun onAppear() {
         val root = checkNotNull(Root)
         readingSettings.Load(root.Platform.Preferences, isolated)
+        updates?.attach(root, readingSettings.Store)
         appearance.attach(root)
         val stopMeasuring = viewport.observe(root)
         // Navigation works even if a panel just removed the focused control.
@@ -85,7 +96,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                         event.PreventDefault()
                         event.StopPropagation()
                     }
-                } else if (screen == "shelf") model.shortcut(event) { refresh() }
+                } else if (!updateVisible && screen == "shelf") model.shortcut(event) { refresh() }
             }
         }
         val pointer = root.Input.PreviewPointerDown.subscribe { event ->
@@ -95,6 +106,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
             }
         }
         val lifecycle = checkNotNull(root.Host).LifecycleChanged.subscribe {
+            if (it == AwAUI.Platform.AppLifecycle.Active && screen != "reading") updates?.checkLatest(false)
             if (it == AwAUI.Platform.AppLifecycle.Background) reader?.stopVoice()
             if (it == AwAUI.Platform.AppLifecycle.Active && (screen == "reading" || screen == "shelf"))
                 session?.Notes?.Resume(shelf)
@@ -140,6 +152,10 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     // what to do at the root. In particular, Back never clears a saved login.
     fun navigateBack(): Boolean {
         if (!IsMounted) return false
+        if (updateVisible) {
+            updates?.dismiss()
+            return true
+        }
         if (storageBusy) return true
         when (screen) {
             "reading" -> reader?.navigateBack()
@@ -733,6 +749,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                                         HStack(7) { Icon("book-open").size(15); Text("试读书架") }
                                     }.classes("outline").expanded().id("sample").disabled { waiting }
                                 }.fillWidth().fixed().css("margin-top:10px")
+                                updates?.entry(this)
                             }
                         }.key("login-fields").fixed().fillWidth().css(if (compact) "max-width:400px" else "max-width:344px")
                     }.fixed().fillWidth().css("align-items:center;justify-content:center;min-height:100%")
@@ -775,6 +792,10 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
 
     private fun menus() {
         val root = Root ?: return
+        if (updateVisible) {
+            root.installMenus(appearance, "AwALegado", {}, {})
+            return
+        }
         if (screen == "connect") {
             root.installMenus(appearance, "AwALegado", {}) {
                 group("书架") {
@@ -816,15 +837,20 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         effect(screen, appearance.dark, appearance.mode) {
             if (screen != "reading") appearance.systemBars(appearance.dark)
         }
-        effect(screen, appearance.mode, screen == "shelf" && model.sidebar, model.listing, busy, account, webMode, fieldsReady, storageBusy) { menus() }
+        effect(screen, appearance.mode, screen == "shelf" && model.sidebar, model.listing, busy, account, webMode, fieldsReady, storageBusy, updateVisible) { menus() }
         // A software keyboard may reduce the viewport after focus has moved.
         effect(if (screen == "connect") viewport.width else 0, if (screen == "connect") viewport.height else 0) {
             if (screen == "connect") revealLoginField()
         }
-        if (screen == "connect") connectForm()
-        else if (screen == "website") website(checkNotNull(siteView))
+        if (screen == "website") website(checkNotNull(siteView))
         else if (screen == "reading") node(checkNotNull(reader))
-        else library(appearance, model, checkNotNull(session), shelf, busy, message,
-            { refresh() }, { cancel() }, { disconnect() }, { open(it) }, { localShelf() }, { importBook() }, { removeLocal(it) })
+        else VStack {
+            VStack {
+                if (screen == "connect") connectForm()
+                else library(appearance, model, checkNotNull(session), shelf, busy, message,
+                    { refresh() }, { cancel() }, { disconnect() }, { open(it) }, { localShelf() }, { importBook() }, { removeLocal(it) })
+            }.fillWidth().fillHeight().covered(updateVisible, keepVisible = true)
+            if (updateVisible) updates?.panel(this, appearance, viewport)
+        }.fillWidth().fillHeight().css("overflow:clip")
     }
 }
