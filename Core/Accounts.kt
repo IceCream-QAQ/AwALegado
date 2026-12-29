@@ -113,6 +113,16 @@ class AccountLibrary(address: String, transport: HttpClient? = null) : ILibrary,
         return client.image(id, url, part.Inline, Ticket, ct)
     }
 
+    suspend fun Cover(id: Long, raw: String, ct: CancellationToken): UByteArray {
+        if (id <= 0) throw ReaderError("书籍编号无效。")
+        // Server-imported books have a separate, authenticated route. Build
+        // it from the book ID, never follow a source-supplied path with a JWT.
+        val url = if (raw.substringBefore('?') == "/api/shelf/$id/local/cover") raw else imageAddress(raw)
+        if (url.isEmpty()) throw ReaderError("封面地址无效。")
+        if (url.startsWith("data:", true)) return inlineImage(url)
+        return client.image(id, url, false, Ticket, ct, cover = true)
+    }
+
     override suspend fun Comments(query: ReviewQuery, ct: CancellationToken) =
         checkedReviews(client.send(query.Path(), Wire.Default.ReviewPage, ct, Ticket))
 }

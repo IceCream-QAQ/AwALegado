@@ -94,6 +94,12 @@ internal suspend fun accounts() {
 }
 
 private suspend fun reviewImages(api: AccountLibrary, server: Server) {
+    server.next("proxy/image?url=https%3A%2F%2Fimg.invalid%2Fc&bookId=7&cover=true", "abc")
+    check(api.Cover(7, "https://img.invalid/c", ct).size == 3)
+    server.next("shelf/7/local/cover", "abc")
+    check(api.Cover(7, "/api/shelf/7/local/cover?v=42", ct).size == 3)
+    for (url in listOf("/api/auth/me", "/api/shelf/9/local/cover", "file:///x.png"))
+        rejected("地址无效") { api.Cover(7, url, ct) }
     val item = ReviewItem().apply {
         ReplyToName = "乙"
         Content = """甲<IMG data-src="ignored" alt="[>_<]" class='e emoji' SRC="https://img.invalid/1?a=2&amp;b=3+4">再<br>见<img src=//img.invalid/2>"""

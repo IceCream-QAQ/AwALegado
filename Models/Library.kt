@@ -15,6 +15,8 @@ class Book {
     var Name = ""
     var Author: String? = null
     var OriginName: String? = null
+    var CoverUrl: String? = null
+    var CustomCoverUrl: String? = null
     var TotalChapterNum = 0
     var DurChapterTitle: String? = null
     var DurChapterIndex = 0

@@ -11,6 +11,7 @@ class ReviewSummary(val Counts: Dictionary<Int, Int>, val Keys: Dictionary<Int, 
 class ReviewItem {
     var Id: String? = null
     var Name: String? = null
+    var Avatar: String? = null
     var ReplyToName: String? = null
     var Content: String? = null
     var Time: String? = null

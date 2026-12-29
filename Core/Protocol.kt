@@ -51,9 +51,13 @@ internal class Transport(private val root: Uri, transport: HttpClient?, private 
 
     // Only the connected Legado Web server receives credentials. The server
     // applies the book source's headers/cookies when fetching the original.
-    suspend fun image(bookId: Long, url: String, inline: Boolean, ticket: String, ct: CancellationToken): UByteArray {
-        val route = "proxy/image?url=" + Uri.EscapeDataString(url) + "&bookId=$bookId" +
-            if (inline) "&avatar=true" else ""
+    suspend fun image(bookId: Long, url: String, inline: Boolean, ticket: String, ct: CancellationToken,
+                      cover: Boolean = false): UByteArray {
+        val local = "/api/shelf/$bookId/local/cover"
+        val route = if (cover && url.substringBefore('?') == local)
+            "shelf/$bookId/local/cover"
+        else "proxy/image?url=" + Uri.EscapeDataString(url) + "&bookId=$bookId" +
+            when { cover -> "&cover=true"; inline -> "&avatar=true"; else -> "" }
         val limit = CancellationTokenSource.CreateLinkedTokenSource(ct)
         try {
             limit.CancelAfter(TimeSpan.FromSeconds(25.0))

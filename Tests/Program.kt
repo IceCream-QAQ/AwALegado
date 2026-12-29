@@ -91,8 +91,9 @@ private suspend fun openApi() {
     val wire = Server(true)
     val transport = HttpClient(wire)
     val client = WebLibrary(endpoint, "lgd_test", transport)
-    wire.reply = """[{"id":4294967391,"name":"山水记","author":"甲","durChapterIndex":1,"durChapterPos":4567,"totalChapterNum":4}]"""
+    wire.reply = """[{"id":4294967391,"name":"山水记","author":"甲","coverUrl":"https://img.invalid/a","customCoverUrl":"https://img.invalid/b","durChapterIndex":1,"durChapterPos":4567,"totalChapterNum":4}]"""
     val book = client.Shelf(ct).single()
+    check(book.CoverUrl == "https://img.invalid/a" && book.CustomCoverUrl == "https://img.invalid/b")
     check(book.Percent == 36 && book.Id == 4294967391L)
     check(wire.paths.single() == endpoint + "shelf")
     wire.reply = """{"book":{"id":4294967391,"name":"山水记","durChapterIndex":1},
@@ -135,6 +136,7 @@ private suspend fun openApi() {
 fun main() {
     backgroundTask {
         openApi()
+        thumbnails()
         voices()
         accounts()
         logins()

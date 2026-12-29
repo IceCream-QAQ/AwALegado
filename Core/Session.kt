@@ -37,9 +37,13 @@ class Session internal constructor(
     val IsLocal = library is LocalLibrary
     var Notes: NotebookSync? = null
         private set
+    var Pictures: ThumbnailStore? = null
+        private set
     fun Attach(storage: ReaderStorage) {
         Notes?.Close()
-        Notes = NotebookSync((library as? IAnnotatedLibrary)?.Marks, storage,
+        val marks = (library as? IAnnotatedLibrary)?.Marks
+        Pictures = if (marks == null) null else ThumbnailStore(library as? AccountLibrary, marks.Scope, storage.Folder)
+        Notes = NotebookSync(marks, storage,
             if (IsSample) "samples" else "local", dispatch)
     }
     val IsAccount = library is AccountLibrary
@@ -53,6 +57,13 @@ class Session internal constructor(
 
     fun Reviews(book: Book, page: Page): ChapterReviews? =
         if (book.HasReview && library is IReviewSource) ChapterReviews(library, page, dispatch) else null
+
+    fun Thumbnail(id: Long, url: String, cover: Boolean, done: (UByteArray) -> Unit, fail: () -> Unit): () -> Unit {
+        val images = checkNotNull(Pictures)
+        val slot = RequestSlot(dispatch)
+        slot.run({ images.Load(id, url, cover, it) }, { slot.close(); done(it) }, { slot.close(); fail() })
+        return { slot.close() }
+    }
 
     fun CancelPreloads() {
         previousChapter.cancel()
@@ -121,6 +132,7 @@ class Session internal constructor(
     fun Dispose() {
         if (closed) return
         closed = true
+        Pictures = null
         Notes?.Close()
         request.close()
         previousChapter.close()
