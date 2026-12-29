@@ -11,6 +11,15 @@ import System.Threading.CancellationTokenSource
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
+// Only fixed events and AwAUI enum values. In particular, backend error
+// messages can include the original URL or a local media path.
+internal fun voiceEvent(event: String) {
+    if (System.Environment.GetEnvironmentVariable("AWALEGADO_VOICE_DIAGNOSTICS") == "1") {
+        try { System.Console.Error.WriteLine("[Voice] stage=player event=$event") }
+        catch (_: Exception) { }
+    }
+}
+
 // A thread preview and its expanded reply refer to the same ReviewItem. IDs
 // alone are unsafe here: different parent comments may reuse the same ID.
 internal class ReviewVoice {
@@ -51,6 +60,7 @@ internal class ReviewVoice {
     }
 
     fun toggle(row: ReviewItem, host: UIHost, reviews: ChapterReviews) {
+        voiceEvent("tap")
         if (owns(row)) {
             val audio = player
             try {
@@ -60,7 +70,7 @@ internal class ReviewVoice {
                     MediaPlaybackState.Ready, MediaPlaybackState.Opening -> { stop(); return }
                     else -> { }
                 }
-            } catch (_: Exception) { fail("播放失败"); return }
+            } catch (_: Exception) { voiceEvent("control_failed"); fail("播放失败"); return }
         }
 
         stop()
@@ -85,7 +95,10 @@ internal class ReviewVoice {
             val timer = timeout.Token.Register {
                 dispatcher.Post {
                     if (player === audio && (phase == MediaPlaybackState.Opening || phase == MediaPlaybackState.Ready ||
-                            phase == MediaPlaybackState.Buffering)) fail("打开语音超时")
+                            phase == MediaPlaybackState.Buffering)) {
+                        voiceEvent("open_timeout")
+                        fail("打开语音超时")
+                    }
                 }
             }
             timeout.CancelAfter(15000)
@@ -97,6 +110,7 @@ internal class ReviewVoice {
             }
             val states = audio.StateChanged.subscribe { e ->
                 if (player === audio) {
+                    voiceEvent("state_${e.CurrentState}")
                     phase = e.CurrentState
                     if (phase == MediaPlaybackState.Playing) timeout.CancelAfter(-1)
                     if (phase == MediaPlaybackState.Completed) {
@@ -108,6 +122,7 @@ internal class ReviewVoice {
                 }
             }
             val errors = audio.ErrorOccurred.subscribe { e ->
+                voiceEvent("error_${e.Code}")
                 val message = when (e.Code) {
                     MediaErrorCode.LibraryLoadFailed, MediaErrorCode.BackendNotRegistered ->
                         if (System.OperatingSystem.IsLinux() && !System.OperatingSystem.IsAndroid()) "缺少 GStreamer" else "播放器不可用"
@@ -129,7 +144,7 @@ internal class ReviewVoice {
             audio.Controller.AttachBackend(null, host)
             if (audio.State != MediaPlaybackState.Error)
                 audio.Play(MediaSource.FromStream(stream, recording.Mime))
-        } catch (_: Exception) { fail("播放器不可用") }
+        } catch (_: Exception) { voiceEvent("open_failed"); fail("播放器不可用") }
     }
 
     private fun time(ms: Int): String {

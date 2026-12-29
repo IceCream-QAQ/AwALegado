@@ -15,6 +15,7 @@ private class VoiceServer : HttpMessageHandler() {
     var redirect = ""
     var payload = "RIFF0000WAVEdata"
     var length = 0L
+    var status = HttpStatusCode.OK
     var delayed = false
     var repeatRedirect = false
     override fun SendAsync(request: HttpRequestMessage, cancellationToken: CancellationToken): Task1<HttpResponseMessage> {
@@ -25,7 +26,7 @@ private class VoiceServer : HttpMessageHandler() {
         val reply = if (redirect.isNotEmpty()) HttpResponseMessage(HttpStatusCode.Redirect).apply {
             Headers.Location = Uri(redirect, System.UriKind.RelativeOrAbsolute)
             if (!repeatRedirect) redirect = ""
-        } else HttpResponseMessage(HttpStatusCode.OK).apply {
+        } else HttpResponseMessage(status).apply {
             Content = ByteArrayContent(Encoding.ASCII.GetBytes(payload))
             if (length > 0) Content.Headers.ContentLength = length
         }
@@ -109,6 +110,28 @@ internal suspend fun voices() {
             server.payload = body
             rejected { loader.Load(url, ct) }
         }
+        server.status = HttpStatusCode.Forbidden
+        server.payload = "<Error><Code>AccessDenied</Code><Message>Request has expired</Message><Key>private-body</Key></Error>"
+        val previous = System.Environment.GetEnvironmentVariable("AWALEGADO_VOICE_DIAGNOSTICS")
+        val original = System.Console.Error
+        val output = System.IO.StringWriter()
+        try {
+            System.Console.SetError(output)
+            val signed = "https://audio.invalid/private-path?token=private-query"
+            System.Environment.SetEnvironmentVariable("AWALEGADO_VOICE_DIAGNOSTICS", "0")
+            rejected("语音加载失败") { loader.Load(signed, ct) }
+            check(output.ToString().isEmpty())
+            System.Environment.SetEnvironmentVariable("AWALEGADO_VOICE_DIAGNOSTICS", "1")
+            rejected("语音加载失败") { loader.Load(signed, ct) }
+            val log = output.ToString()
+            check("status=403" in log && "reason=expired" in log)
+            check("audio.invalid" !in log && "private-" !in log && "token=" !in log)
+        } finally {
+            System.Console.SetError(original)
+            System.Environment.SetEnvironmentVariable("AWALEGADO_VOICE_DIAGNOSTICS", previous)
+            output.Dispose()
+        }
+        println("PASS opt-in voice diagnostics, status and error category without URLs or payload")
     } finally { http.Dispose() }
     println("PASS voice-only and mixed comments, OpenAPI replies, anonymous media requests, limits, redirects and cancellation")
 }

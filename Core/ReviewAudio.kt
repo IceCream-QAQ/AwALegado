@@ -48,12 +48,29 @@ class VoiceLoader(private val http: HttpClient = voiceHttp) {
     }
 
     suspend fun Load(raw: String, ct: CancellationToken): VoiceRecording {
+        val trace = VoiceTrace()
+        trace.event("start")
+        try {
+            return load(raw, ct, trace)
+        } catch (ex: System.Exception) {
+            val reason = when (ex) {
+                is System.OperationCanceledException -> if (ct.IsCancellationRequested) "cancelled" else "timeout"
+                is HttpRequestException -> "http_" + ex.HttpRequestError.toString()
+                is ReaderError -> "rejected"
+                else -> "unexpected"
+            }
+            trace.event("failure=$reason")
+            throw ex
+        }
+    }
+
+    private suspend fun load(raw: String, ct: CancellationToken, trace: VoiceTrace): VoiceRecording {
         ct.ThrowIfCancellationRequested()
         val url = address(raw)
         val timeout = CancellationTokenSource.CreateLinkedTokenSource(ct)
         try {
             timeout.CancelAfter(TimeSpan.FromSeconds(25.0))
-            return fetch(url, timeout.Token, 0)
+            return fetch(url, timeout.Token, trace, 0)
         } finally { timeout.Dispose() }
     }
 
@@ -61,8 +78,9 @@ class VoiceLoader(private val http: HttpClient = voiceHttp) {
     // loop could resume on the same 302 without issuing the next request.
     // One invocation per hop, sharing one deadline. Always dispose the prior
     // response before following Location. The depth is at most four.
-    private suspend fun fetch(url: Uri, token: CancellationToken, hop: Int): VoiceRecording {
+    private suspend fun fetch(url: Uri, token: CancellationToken, trace: VoiceTrace, hop: Int): VoiceRecording {
         token.ThrowIfCancellationRequested()
+        trace.request(url, hop)
         val request = HttpRequestMessage(HttpMethod.Get, url)
         val next: Uri
         try {
@@ -70,23 +88,31 @@ class VoiceLoader(private val http: HttpClient = voiceHttp) {
             val response = http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).await()
             try {
                 val status = Convert.ToInt32(response.StatusCode)
+                trace.response(response, status)
                 if (status in listOf(301, 302, 303, 307, 308)) {
+                    trace.stage = "redirect"
                     val location = response.Headers.Location
                     if (location == null || hop >= 3) throw ReaderError("语音地址无效")
                     next = address(Uri(url, location).AbsoluteUri)
+                    trace.redirect(url, next, response)
                     if (url.Scheme == "https" && next.Scheme != "https") throw ReaderError("语音地址无效")
                 } else {
                     if (!response.IsSuccessStatusCode) {
+                        trace.rejection(response, token)
                         throw ReaderError("语音加载失败")
                     }
+                    trace.stage = "download"
                     if ((response.Content.Headers.ContentLength ?: 0L) > maxVoiceBytes)
                         throw ReaderError("语音超过 12 MiB")
                     response.Content.LoadIntoBufferAsync(maxVoiceBytes.toLong(), token).await()
                     val bytes = response.Content.ReadAsByteArrayAsync(token).await()
-                    return recording(bytes)
+                    trace.payload(bytes)
+                    val audio = recording(bytes)
+                    trace.event("ready=${audio.Mime}")
+                    return audio
                 }
             } finally { response.Dispose() }
         } finally { request.Dispose() }
-        return fetch(next, token, hop + 1)
+        return fetch(next, token, trace, hop + 1)
     }
 }

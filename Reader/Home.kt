@@ -84,6 +84,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
 
     override fun onAppear() {
         val root = checkNotNull(Root)
+        voiceEvent("ready")
         readingSettings.Load(root.Platform.Preferences, isolated)
         updates?.attach(root, readingSettings.Store)
         appearance.attach(root)
