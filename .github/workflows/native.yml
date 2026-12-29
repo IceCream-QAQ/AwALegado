@@ -54,15 +54,9 @@ jobs:
           - target: win-x64
             runner: windows-2025
             format: exe
-          - target: osx-arm64
-            runner: macos-15
-            format: dmg
           - target: android-arm64
             runner: ubuntu-24.04
             format: apk
-          - target: ios-arm64
-            runner: macos-15
-            format: ipa
     steps:
       - uses: actions/checkout@v6
         with:
@@ -89,19 +83,6 @@ jobs:
         run: |
           test -d "$ANDROID_NDK_HOME"
           dotnet workload install android --version 11.0.101 --source https://api.nuget.org/v3/index.json
-      - name: Install the SDK feature band for Xcode 26.3
-        if: matrix.target == 'ios-arm64'
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.204'
-      - name: Select Xcode and install iOS workload
-        if: matrix.target == 'ios-arm64'
-        working-directory: Mobile/iOS
-        run: |
-          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
-          xcodebuild -version
-          dotnet --version
-          dotnet workload install ios --version 10.0.202 --source https://api.nuget.org/v3/index.json
       - name: Publish, package and verify
         run: python scripts/build.py ${{ matrix.target }}
       - uses: actions/upload-artifact@v7
@@ -109,10 +90,82 @@ jobs:
           path: artifacts/packages/${{ matrix.target }}/*.${{ matrix.format }}
           if-no-files-found: error
           archive: false
-      - uses: actions/upload-artifact@v7
-        if: matrix.target == 'osx-arm64'
+
+  apple:
+    needs: version
+    name: osx-arm64 + ios-arm64
+    runs-on: macos-15
+    timeout-minutes: 100
+    env:
+      AWALEGADO_VERSION: ${{ needs.version.outputs.version }}
+      AWALEGADO_BUILD: ${{ needs.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          architecture: aarch64
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - id: shared_sdk
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.405'
+
+      - name: Publish, package and verify macOS
+        id: macos
+        timeout-minutes: 50
+        run: python scripts/build.py osx-arm64
+      - name: Upload macOS DMG
+        uses: actions/upload-artifact@v7
+        with:
+          path: artifacts/packages/osx-arm64/*.dmg
+          if-no-files-found: error
+          archive: false
+      - name: Upload macOS app tar
+        if: ${{ !cancelled() && steps.macos.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
         with:
           path: artifacts/packages/osx-arm64/*.app.tar
+          if-no-files-found: error
+          archive: false
+
+      # Keep iOS independent of macOS failures without masking a failed job.
+      - name: Install the SDK feature band for Xcode 26.3
+        id: ios_sdk
+        if: ${{ !cancelled() && steps.shared_sdk.outcome == 'success' }}
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.204'
+      - name: Select Xcode and install iOS workload
+        id: ios_workload
+        if: ${{ !cancelled() && steps.ios_sdk.outcome == 'success' }}
+        working-directory: Mobile/iOS
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          dotnet --version
+          dotnet workload install ios --version 10.0.202 --source https://api.nuget.org/v3/index.json
+      - name: Publish, package and verify iOS
+        id: ios
+        if: ${{ !cancelled() && steps.ios_workload.outcome == 'success' }}
+        timeout-minutes: 50
+        shell: bash
+        run: |
+          # Share the NuGet cache, but never reuse desktop bin/obj across SDK bands.
+          src="$(mktemp -d "$RUNNER_TEMP/awalegado-ios.XXXXXX")"
+          git archive HEAD | tar -x -C "$src"
+          cd "$src"
+          OUT_DIR="$GITHUB_WORKSPACE/artifacts" python scripts/build.py ios-arm64
+      - name: Upload iOS and iPadOS IPA
+        if: ${{ !cancelled() && steps.ios.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: artifacts/packages/ios-arm64/*.ipa
           if-no-files-found: error
           archive: false
 
@@ -185,7 +238,7 @@ jobs:
 
   sign-android:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.created
-    needs: [version, package, linux]
+    needs: [version, package, apple, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: android-release
@@ -224,7 +277,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.created
-    needs: [version, package, linux, sign-android]
+    needs: [version, package, apple, linux, sign-android]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

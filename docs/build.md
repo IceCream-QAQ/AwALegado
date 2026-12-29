@@ -13,7 +13,11 @@
 | android-arm64 | ubuntu-24.04 | 开发构建为 AwALegado-android-arm64-debug.apk，Release 为 AwALegado-android-arm64-release.apk |
 | ios-arm64 | macos-15 | AwALegado-ios-arm64-unsigned.ipa |
 
-共 12 个构建任务，全部成功后提供 21 个文件，其中 Linux 占 16 个。用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 计算下载文件的摘要，与 Release 附件 `SHA256SUMS` 中同名文件的记录对照。
+共 11 个构建任务，全部成功后提供 21 个文件，其中 Linux 占 16 个。用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 计算下载文件的摘要，与 Release 附件 `SHA256SUMS` 中同名文件的记录对照。
+
+macOS 和 iOS 共用一个 `macos-15` 任务，每次工作流运行只为 Apple 平台排一次队。先构建并上传 DMG 和应用 TAR，再切换 Xcode 和 .NET SDK 构建 IPA。两个平台共用 JDK、Python 和 NuGet 缓存。iOS 从同一提交解出独立的源码目录，避免复用桌面构建的 `bin` 和 `obj`。
+
+共用工具准备成功后，即使 macOS 的打包或上传失败，未取消的任务仍会尝试构建 iOS。任一平台失败都会阻止 Android 正式签名和版本发布，已成功上传的文件仍可下载。重跑这个任务会重新构建两个平台。
 
 ## 标签发版
 
@@ -38,7 +42,7 @@ git push origin v0.6.0
 
 ## Android 发布签名
 
-执行 `master` 构建、手动运行或本地打包时，Android 使用 Release 优化和临时调试证书。推送正式版、Beta 或 RC 标签时，12 个构建任务成功后才启动独立的 `sign-android` 任务。它在新运行器上使用 [apksigner](https://developer.android.com/tools/apksigner) 替换已有签名，保留经过测试的应用内容。只有该任务的签名步骤会收到密钥和密码。发布任务只接收已验证的 APK、公开证书指纹和文件摘要。
+执行 `master` 构建、手动运行或本地打包时，Android 使用 Release 优化和临时调试证书。推送正式版、Beta 或 RC 标签时，全部构建任务成功后才启动独立的 `sign-android` 任务。它在新运行器上使用 [apksigner](https://developer.android.com/tools/apksigner) 替换已有签名，保留经过测试的应用内容。只有该任务的签名步骤会收到密钥和密码。发布任务只接收已验证的 APK、公开证书指纹和文件摘要。
 
 ### 首次配置
 
