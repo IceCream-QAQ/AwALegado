@@ -125,6 +125,10 @@ internal class ReviewPictures {
         val body = bodies.getOrPut(item) { ReviewBody(item) }
         val parts = body.parts
         val preview = prefix.isNotEmpty()
+        if (parts.isEmpty()) {
+            if (preview) Text(prefix).classes(style).single()
+            return@with
+        }
         if (parts.size == 1 && parts[0].Url.isEmpty()) {
             val text = prefix + parts[0].Text
             if (preview) Text(text).classes(style).single()

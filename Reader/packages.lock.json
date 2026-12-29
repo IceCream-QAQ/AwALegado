@@ -2,6 +2,18 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
+      "AwAUI.Media": {
+        "type": "Direct",
+        "requested": "[0.3.8, 0.3.8]",
+        "resolved": "0.3.8",
+        "contentHash": "NzxS+4w0sl/FOweZGdN1aBvovyX+Jb5dL3tfLFcRx45mTFe+CDpwfPkpyypcQoxpu9GuB0OI/myQVIf5WG5KKA==",
+        "dependencies": {
+          "AwAUI.Foundation": "0.3.8",
+          "AwAUI.Graphics": "0.3.8",
+          "AwAUI.Platform": "0.3.8",
+          "AwAUI.UI": "0.3.8"
+        }
+      },
       "DotKt.Stdlib": {
         "type": "Direct",
         "requested": "[0.9.37, )",

@@ -1,6 +1,8 @@
 package awalegado.mobile
 
 import AwAUI.iOS.*
+import AwAUI.Media.MediaRegistry
+import AwAUI.Media.iOS.IosMediaBackend
 import AwAUI.Platform.JsonFilePreferencesStore
 import AwAUI.UI.AppTheme
 import AwAUI.WebView.WebViewRegistry
@@ -15,6 +17,7 @@ import kotlin.math.min
 
 class IosHost {
     fun run(args: Array<String>) {
+        MediaRegistry.RegisterDefault(IosMediaBackend())
         AppTheme.Use(AppTheme.None)
         WebViewRegistry.RegisterDefault(IosWebViewBackend())
         IosAppBuilder.Create().UseStyleSheet(styles).Run(args) { context ->

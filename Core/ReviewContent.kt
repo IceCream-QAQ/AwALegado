@@ -28,6 +28,10 @@ internal fun inlineImage(raw: String): UByteArray {
 internal fun imageAddress(raw: String): String {
     val url = raw.trim()
     if (dataHeader.IsMatch(url)) return if (url.length <= maxImageBytes * 4 / 3 + 64) url else ""
+    return mediaAddress(url)
+}
+
+internal fun mediaAddress(url: String): String {
     if (url.length > 16384 || url.contains("@js:", ignoreCase = true) ||
         url.any { it.isWhitespace() || it.code < 32 || it in "{}<>\\" }) return ""
     val value = if (url.startsWith("//")) "https:$url" else url
@@ -85,13 +89,14 @@ fun ReviewItem.Parts(): List<ReviewPart> {
         match = match.NextMatch()
     }
     text.append(content.substring(start))
-    if (!AudioUrl.isNullOrEmpty()) text.append(" 〔语音〕")
     flush()
     val picture = imageAddress(ImageUrl.orEmpty())
     if (picture.isNotEmpty() && result.none { it.Url == picture }) result.add(ReviewPart("评论图片", picture))
-    if (result.isEmpty()) result.add(ReviewPart(if (ImageUrl.isNullOrBlank()) "暂无文字内容" else "图片不可用"))
+    if (result.isEmpty() && AudioUrl.isNullOrBlank())
+        result.add(ReviewPart(if (ImageUrl.isNullOrBlank()) "暂无文字内容" else "图片不可用"))
     return result
 }
 
 val ReviewItem.Body: String
-    get() = Parts().joinToString("") { if (it.Url.isEmpty()) it.Text else "〔${it.Text}〕" }
+    get() = Parts().joinToString("") { if (it.Url.isEmpty()) it.Text else "〔${it.Text}〕" } +
+        if (AudioUrl.isNullOrBlank()) "" else "〔语音〕"

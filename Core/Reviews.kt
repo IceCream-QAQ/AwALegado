@@ -106,6 +106,12 @@ class ChapterReviews internal constructor(private val source: IReviewSource, pag
         return { slot.close() }
     }
 
+    fun Audio(url: String, done: (VoiceRecording) -> Unit, fail: (String) -> Unit): () -> Unit {
+        val slot = RequestSlot(dispatch)
+        slot.run({ VoiceLoader().Load(url, it) }, { slot.close(); done(it) }, { slot.close(); fail(it) })
+        return { slot.close() }
+    }
+
     fun Cancel(feed: ReviewFeed) { lists.remove(feed)?.close() }
 
     fun CancelThread() {

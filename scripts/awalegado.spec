@@ -11,6 +11,7 @@ License:        NOASSERTION
 URL:            https://github.com/IceCream-QAQ/AwALegado
 Requires:       glibc >= %{glibc_floor}
 Requires:       libicu, openssl-libs, ca-certificates, fontconfig, libX11, sqlite-libs
+Recommends:     gstreamer1-plugins-base, gstreamer1-plugins-good
 
 %description
 AwALegado synchronizes books and reading progress with Legado Web.

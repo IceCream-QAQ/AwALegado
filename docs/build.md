@@ -82,6 +82,19 @@ Release 只包含 `-release.apk`。安装前可用 `apksigner verify --verbose -
 - Android 使用 Release 模式的 [NativeAOT](https://learn.microsoft.com/dotnet/android/messages/xa1040)，APK 仅包含 arm64-v8a。为兼容自建服务，应用允许 HTTP，公网请使用 HTTPS。系统 WebView 可能保留站点数据。
 - iOS 和 iPadOS 共用一个面向真机的未签名 IPA，包含 `Payload/AwALegado.app`。安装前需要用自己的 Apple 签名身份和相应描述文件重新签名。包内没有证书私钥或描述文件。
 
+## 评论语音播放
+
+阅读器使用与 kAwA 匹配的 `AwAUI.Media 0.3.8`。平台入口直接注册后端，播放逻辑位于 [ReviewVoice.kt](../Reader/ReviewVoice.kt)。音频按需下载，交给原生后端解码，无需在发布目录中放置额外的托管播放器或外部播放程序。
+
+| 目标 | 后端 |
+| --- | --- |
+| macOS、iOS、iPadOS | AVFoundation |
+| Android | Android MediaPlayer |
+| Windows | Media Foundation，需要系统媒体组件 |
+| Linux glibc 和 musl | GStreamer 1.0，使用 `playbin`、音频输出插件和对应解码器 |
+
+DEB 和 RPM 将常用的 GStreamer 插件列为推荐依赖。AppImage 使用本机的 GStreamer。Debian 或 Ubuntu 上可安装 `gstreamer1.0-plugins-base`、`gstreamer1.0-plugins-good` 和 `gstreamer1.0-libav`。RPM 系统可先安装 `gstreamer1-plugins-base` 和 `gstreamer1-plugins-good`。不同发行版提供的编解码器有差异，详见 [GStreamer Linux 安装说明](https://gstreamer.freedesktop.org/documentation/installing/on-linux.html)。缺少播放器或解码器时，语音控件会显示错误，其他阅读功能仍可使用。
+
 ## Linux 运行环境
 
 本地书架和笔记使用系统 SQLite 3。DEB 和 RPM 分别声明 `libsqlite3-0` 和 `sqlite-libs` 依赖。AppImage 需要系统提供 `libsqlite3.so.0`，Alpine 可安装 `sqlite-libs`。

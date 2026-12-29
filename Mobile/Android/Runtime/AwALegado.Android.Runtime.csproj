@@ -7,5 +7,6 @@
     <ProjectReference Include="../../../Reader/AwALegado.Reader.csproj" />
     <PackageReference Include="AwAUI.Android.App" Version="[0.3.8]" />
     <PackageReference Include="AwAUI.WebView.Android" Version="[0.3.8]" />
+    <PackageReference Include="AwAUI.Media.Android" Version="[0.3.8]" />
   </ItemGroup>
 </Project>

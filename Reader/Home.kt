@@ -95,6 +95,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
             }
         }
         val lifecycle = checkNotNull(root.Host).LifecycleChanged.subscribe {
+            if (it == AwAUI.Platform.AppLifecycle.Background) reader?.stopVoice()
             if (it == AwAUI.Platform.AppLifecycle.Active && (screen == "reading" || screen == "shelf"))
                 session?.Notes?.Resume(shelf)
         }
@@ -205,6 +206,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     }
 
     fun close() {
+        reader?.stopVoice()
         endLogin()
         previous?.Dispose()
         previous = null

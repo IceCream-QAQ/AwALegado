@@ -133,6 +133,12 @@ button:disabled { opacity:0.38; cursor:default; }
 .comment { padding:0 6px; height:28px; color:var(--secondary); border-radius:7px; }
 .comment:hover, .selectedComment { background-color:var(--selected); color:var(--foreground); }
 .commentBody { font-size:14px; line-height:22px; overflow-wrap:anywhere; }
+.reviewVoice { width:182px; max-width:100%; height:44px; border-radius:12px; padding:0 10px;
+  align-self:flex-start; color:var(--foreground); background-color:var(--soft); font-size:13px; }
+.reviewVoice:hover { background-color:var(--selected); }
+.voiceIcon { flex-shrink:0; border-radius:13px; background-color:var(--primary); color:var(--inverse);
+  justify-content:center; align-items:center; }
+.compact .reviewVoice { font-size:14px; }
 .commentPicture { display:flex; max-width:100%; overflow:hidden; border-radius:8px; margin:5px 0; background-color:var(--soft); }
 #picture-viewer { position:fixed; top:0; left:0; width:100%; height:100%; z-index:10; background-color:#101010f5; }
 .pictureBackdrop, .pictureBackdrop:hover, .pictureBackdrop:active { background-color:transparent; border-radius:0; padding:12px; }

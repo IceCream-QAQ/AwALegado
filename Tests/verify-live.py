@@ -1,6 +1,8 @@
 """Run the NativeAOT UI against a disposable, loopback-only legado-web jar."""
 import argparse
 from base64 import b64decode, b64encode
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 from pathlib import Path
@@ -8,7 +10,9 @@ import secrets
 import socket
 import subprocess
 import tempfile
+import threading
 import time
+import wave
 from urllib.parse import quote
 from urllib.request import Request, build_opener, ProxyHandler
 
@@ -29,7 +33,32 @@ def request(path, body=None, headers=None):
         return json.load(response)
 
 
-def verify(binary, out, size):
+class Voices(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if any(self.headers.get(k) for k in ("Cookie", "Authorization", "X-API-Key", "X-Client-Id")):
+            self.server.leaked = True
+            self.send_error(403)
+            return
+        self.server.requests.append(self.path)
+        if self.path == "/reply.wav" and self.server.requests.count(self.path) % 2:
+            self.send_error(503)
+            return
+        with io.BytesIO() as buffer:
+            with wave.open(buffer, "wb") as w:
+                w.setparams((1, 2, 16000, 0, "NONE", ""))
+                w.writeframes(bytes(2 * 16000 * 2))  # Two seconds of silence.
+            data = buffer.getvalue()
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def verify(binary, out, size, voices, native_audio):
     credentials = dict(username="reader" + secrets.token_hex(3), password=secrets.token_urlsafe(18))
     auth = request("/api/auth/register", credentials)
     bearer = {"Authorization": "Bearer " + auth["token"]}
@@ -43,11 +72,12 @@ def verify(binary, out, size):
         book = request("/api/shelf/local?name=" + quote(name + ".txt"), text.encode(), bearer)
         if book["totalChapterNum"] != 3:
             raise RuntimeError("Unexpected TXT chapter detection")
-    # Import an offline JS source through the server's own book-source API.
+    # The fixture links only to our separate loopback audio server.
     origin = "https://test.invalid"
     image = "data:image/png;base64," + b64encode((ROOT / "assets/awalegado.png").read_bytes()).decode()
+    script = (ROOT / "Tests/review-fixture.js").read_text().replace("__IMAGE__", image)
     source = dict(bookSourceUrl=origin, bookSourceName="本机评论测试", bookSourceType=0,
-                  mainJs=(ROOT / "Tests/review-fixture.js").read_text().replace("__IMAGE__", image))
+                  mainJs=script.replace("__VOICE__", f"http://127.0.0.1:{voices.server_port}"))
     sid = request("/api/sources", {"source": json.dumps(source)}, bearer)["id"]
     info = request("/api/shelf/open", dict(bookUrl=origin+"/book", name="雾中邮路",
                    author="渡口", sourceId=sid, inShelf=True), bearer)
@@ -67,7 +97,10 @@ def verify(binary, out, size):
     with HTTP.open(BASE + "/openapi/openapi.yaml", timeout=10) as doc:
         spec = doc.read()
         marks = b"/books/{id}/highlights:" in spec
-    env = {**os.environ, "AWALEGADO_TEST_ANNOTATIONS": "1" if marks else "0"}
+        reviews = b"/books/{id}/review/{index}/detail:" in spec
+    env = {**os.environ, "AWALEGADO_TEST_ANNOTATIONS": "1" if marks else "0",
+           "AWALEGADO_TEST_VOICE": "native" if native_audio else "headless",
+           "AWALEGADO_TEST_REVIEWS": "1" if reviews else "0"}
     subprocess.run([binary, "--check-local", str(out / "live"), *size], check=True, timeout=90,
                    env={**env, "AWALEGADO_TEST_KEY": key})
     if marks:
@@ -76,6 +109,10 @@ def verify(binary, out, size):
     subprocess.run([binary, "--check-account", str(out / "account"), *size], check=True, timeout=90,
                    env={**env, "AWALEGADO_TEST_USER": credentials["username"],
                         "AWALEGADO_TEST_PASSWORD": credentials["password"]})
+    expected = ["/comment.wav", "/preview.wav", "/reply.wav", "/reply.wav"]
+    expected += ["/chapter.wav"] * (3 if native_audio else 5)
+    assert not voices.leaked and voices.requests == expected * (2 if reviews else 1), voices.requests
+    print("PASS on-demand anonymous voice downloads, retry and no background prefetch")
     if marks:
         assert not request("/openapi/v1/books/1/bookmarks", headers={"X-API-Key": key})
         assert "晚风" in request("/openapi/v1/books/1/highlights", headers={"X-API-Key": key})[0]["note"]
@@ -93,6 +130,7 @@ def main():
     parser.add_argument("jar", type=Path)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--size", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"), default=())
+    parser.add_argument("--native-audio", action="store_true", help="play the silent WAV on the platform backend")
     args = parser.parse_args()
     if any(n < 320 for n in args.size):
         parser.error("The minimum desktop viewport is 320 × 320.")
@@ -124,7 +162,16 @@ def main():
                     break
                 else:
                     raise TimeoutError("Server startup timeout")
-                verify(args.binary.resolve(), out, [str(n) for n in args.size])
+                with ThreadingHTTPServer(("127.0.0.1", 0), Voices) as voices:
+                    voices.requests = []
+                    voices.leaked = False
+                    thread = threading.Thread(target=voices.serve_forever, daemon=True)
+                    thread.start()
+                    try:
+                        verify(args.binary.resolve(), out, [str(n) for n in args.size], voices, args.native_audio)
+                    finally:
+                        voices.shutdown()
+                        thread.join()
             finally:
                 if server.poll() is None:
                     server.terminate()

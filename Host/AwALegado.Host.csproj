@@ -6,6 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="../Reader/AwALegado.Reader.csproj" />
     <PackageReference Include="AwAUI.WebView.Desktop" Version="[0.3.8]" />
+    <PackageReference Include="AwAUI.Media.Desktop" Version="[0.3.8]" />
     <PackageReference Include="evil-kt.kAwA.Hosting" Version="[0.1.0-preview.1]" />
   </ItemGroup>
 </Project>

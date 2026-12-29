@@ -18,6 +18,7 @@ private class CommentList(parent: ReviewItem? = null) {
 internal class Discussion(private val session: Session, private val book: Book, private val reflow: () -> Unit) {
     private var requests: ChapterReviews? = null
     val pictures = ReviewPictures()
+    private val voice = ReviewVoice()
     private var summary by state<ReviewSummary?>(null)
     private var summaryError by state("")
     private var para by state(0)
@@ -52,12 +53,15 @@ internal class Discussion(private val session: Session, private val book: Book, 
     }
 
     private fun clearLists() {
+        stopVoice()
         requests?.CancelThread()
         threads.clear()
         expanded = emptyList()
         main = CommentList()
         pictures.clear()
     }
+
+    fun stopVoice() = voice.stop()
 
     fun count(number: Int) = summary?.Count(number) ?: 0
     fun has(number: Int) = summary?.Has(number) == true
@@ -85,6 +89,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
     }
 
     private fun collapse(thread: CommentList) {
+        if (thread.rows.any { voice.owns(it) }) stopVoice()
         requests?.Cancel(thread.feed)
         thread.fetching = false
         expanded = expanded.filter { it !== thread }
@@ -160,10 +165,20 @@ internal class Discussion(private val session: Session, private val book: Book, 
         }.fixed()
     }
 
+    private fun UiScope.content(item: ReviewItem, id: String, preview: Boolean = false) {
+        if (preview) pictures.body(this, item, id, "hint", item.Author + "  ")
+        else pictures.body(this, item, id)
+        if (!item.AudioUrl.isNullOrBlank()) voice.control(this, item, id) {
+            val host = pictures.list.Current?.Root?.Host
+            val reviews = requests
+            if (visible && host != null && reviews != null) voice.toggle(item, host, reviews)
+        }
+    }
+
     private fun UiScope.entry(item: ReviewItem, index: Int) {
         VStack(8) {
             byline(item)
-            pictures.body(this, item, "comment-body-$index")
+            content(item, "comment-body-$index")
             if (item.TotalReplies > 0 && (!item.Replies.isNullOrEmpty() || !item.Id.isNullOrEmpty()))
                 replies(item, index)
         }.fillWidth().fixed().key("review-row-$index").css("padding:15px 0;border-bottom:1px solid var(--line)")
@@ -175,7 +190,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
         val preview = item.Replies?.firstOrNull()
         if (!open && preview != null) {
             VStack {
-                pictures.body(this, preview, "preview-$index", "hint", preview.Author + "  ")
+                content(preview, "preview-$index", true)
             }.key("preview-$index").fillWidth().fixed().css("border-left:2px solid var(--input);padding-left:8px")
         }
         val label = if (open) "收起回复" else "展开 ${item.TotalReplies} 条回复"
@@ -196,7 +211,7 @@ internal class Discussion(private val session: Session, private val book: Book, 
             for ((n, reply) in thread.rows.withIndex()) {
                 VStack(4) {
                     byline(reply, true)
-                    pictures.body(this, reply, "reply-body-$index-$n")
+                    content(reply, "reply-body-$index-$n")
                 }.fillWidth().fixed().key("reply-$index-$n")
             }
             when {

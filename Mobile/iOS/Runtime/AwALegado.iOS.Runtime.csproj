@@ -9,5 +9,6 @@
     <ProjectReference Include="../../../Reader/AwALegado.Reader.csproj" />
     <PackageReference Include="AwAUI.iOS.App" Version="[0.3.8]" />
     <PackageReference Include="AwAUI.WebView.iOS" Version="[0.3.8]" />
+    <PackageReference Include="AwAUI.Media.iOS" Version="[0.3.8]" />
   </ItemGroup>
 </Project>

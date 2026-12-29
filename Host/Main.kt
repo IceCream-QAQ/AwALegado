@@ -1,6 +1,9 @@
 package awalegado
 
 import AwAUI.Size
+import AwAUI.Media.MediaRegistry
+import AwAUI.Media.HeadlessMediaBackend
+import AwAUI.Media.Desktop.DesktopMedia
 import AwAUI.WebView.WebViewRegistry
 import AwAUI.WebView.Desktop.DesktopWebView
 import AwAUI.Css.Values.CssLineStyle
@@ -34,10 +37,23 @@ class Launcher {
     }
 
     private fun launch(args: Array<String>) {
+        MediaRegistry.RegisterDefault(DesktopMedia.CreateBackend())
         WebViewRegistry.RegisterDefault(DesktopWebView.CreateBackend())
         AppTheme.Use(AppTheme.None)
         if (args.size >= 2 && (args[0] == "--frames" || args[0] == "--check-local" || args[0] == "--check-account")) {
-            preview(args)
+            if (OperatingSystem.IsMacOS() && args[0] != "--frames" &&
+                System.Environment.GetEnvironmentVariable("AWALEGADO_TEST_VOICE") == "native") {
+                // AVPlayer delivers readiness on the main run loop. The normal
+                // headless driver only pumps the synthetic window's dispatcher.
+                val mac = AwAUI.MacOS.MacPlatform()
+                val test = Thread({ ->
+                    try { preview(args) }
+                    finally { mac.Dispatcher.Post { mac.Exit() } }
+                }, 8 * 1024 * 1024)
+                test.Start()
+                mac.Run()
+                test.Join()
+            } else preview(args)
             return
         }
         val smoke = args.firstOrNull() == "--window-check"
@@ -70,6 +86,12 @@ private fun preview(args: Array<String>) {
     val h = args.getOrNull(3)?.toInt() ?: 720
     val jwt = args.first() == "--check-account"
     val live = jwt || args.first() == "--check-local"
+    val voices = System.Environment.GetEnvironmentVariable("AWALEGADO_TEST_VOICE")
+    val mock = if (live && voices == "headless") HeadlessMediaBackend() else null
+    if (mock != null) {
+        mock.DefaultDuration = System.TimeSpan.FromSeconds(2.0)
+        MediaRegistry.RegisterDefault(mock)
+    }
     val storage = MemorySecureStorage()
     val app = Home(true, PlatformLoginStore(storage))
     headless(app, Size(w.toFloat(), h.toFloat()), styles) { host, platform ->
@@ -347,6 +369,89 @@ private fun preview(args: Array<String>) {
             waitFor("shelf")
             println("PASS short chapters, volume skip, bounded chapter history, failed read-ahead and retry")
         }
+        fun checkVoices() {
+            fun state(id: String, label: String) {
+                for (i in 0..360) {
+                    pump()
+                    if (find(id)?.AriaLabel == label) return
+                }
+                saveFrame(host, "$prefix-voice-error.png")
+                val button = find(id)
+                error("Expected $id $label, got ${button?.AriaLabel} / ${button?.TextContent}")
+            }
+            val top = "voice-comment-body-0"
+            val preview = "voice-preview-0"
+            val reply = "voice-reply-body-0-1"
+            waitFor("review-4")
+            click("review-4")
+            waitForReviews(host, false) { pump() }
+            state(top, "播放语音")
+            check(find("comment-body-0") == null)
+            check(mock == null || mock.CreatedInstances.Count == 0)
+            click(top)
+            state(top, "暂停语音")
+            mock?.CreatedInstances?.get(0)?.Advance(System.TimeSpan.FromSeconds(1.0))
+            waitFor("voice-time-comment-body-0", "0:01")
+            click(top)
+            state(top, "继续播放语音")
+            saveFrame(host, "$prefix-voice.png")
+            click(top)
+            state(top, "暂停语音")
+            click(preview)
+            state(preview, "暂停语音")
+            state(top, "播放语音")
+            if (mock != null) check(mock.CreatedInstances[0].IsDisposed)
+            click("replies-0")
+            state("voice-reply-body-0-0", "暂停语音")
+            waitFor(reply)
+            click(reply)
+            state(reply, "重试语音")
+            click(reply)
+            state(reply, "暂停语音")
+            saveFrame(host, "$prefix-voice-reply.png")
+            click("replies-0")
+            if (mock != null) check(mock.CreatedInstances[2].IsDisposed)
+            click("switch--1")
+            state(top, "播放语音")
+            click(top)
+            state(top, "暂停语音")
+            mock?.CreatedInstances?.get(3)?.Advance(System.TimeSpan.FromSeconds(3.0))
+            state(top, "重新播放语音")
+            if (mock != null) {
+                pump()
+                check(mock.CreatedInstances[3].IsDisposed)
+                mock.AutoReadyOnOpen = false
+                click(top)
+                for (i in 0..240) {
+                    pump()
+                    if (mock.CreatedInstances.Count >= 5) break
+                }
+                state(top, "取消加载语音")
+                click(top)
+                state(top, "播放语音")
+                check(mock.CreatedInstances[4].IsDisposed)
+                mock.AutoReadyOnOpen = true
+                click(top)
+                state(top, "暂停语音")
+                mock.CreatedInstances[5].SimulateError(AwAUI.Media.MediaErrorCode.DecodeError, "test")
+                state(top, "重试语音")
+                pump()
+                check(mock.CreatedInstances[5].IsDisposed)
+            }
+            click(top)
+            state(top, "暂停语音")
+            window.SendLifecycle(AwAUI.Platform.AppLifecycle.Background)
+            window.SendLifecycle(AwAUI.Platform.AppLifecycle.Active)
+            state(top, "播放语音")
+            if (mock != null) check(mock.CreatedInstances[6].IsDisposed)
+            click(top)
+            state(top, "暂停语音")
+            systemBack()
+            waitForReviews(host, true) { pump() }
+            if (mock != null) check(mock.CreatedInstances[7].IsDisposed)
+            println("PASS $voices audio, pause, resume, switch, inline replies, retry, completion, background and dismissal")
+        }
+
         fun checkReviews() {
             fun picture(id: String, emoji: Boolean = false) {
                 for (i in 0..500) {
@@ -775,6 +880,8 @@ private fun preview(args: Array<String>) {
             checkLongBook()
             click("book-3")
             waitFor("article")
+            if (voices != null && (jwt || System.Environment.GetEnvironmentVariable("AWALEGADO_TEST_REVIEWS") == "1"))
+                checkVoices()
             if (jwt) checkReviews()
             click("back")
             waitFor("shelf")

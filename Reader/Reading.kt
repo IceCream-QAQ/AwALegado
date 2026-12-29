@@ -90,6 +90,8 @@ internal class Reading(
     private var restoring = false
     private var releaseLayout: () -> Unit = {}
 
+    fun stopVoice() { panel?.discussion?.stopVoice() }
+
     override fun onDisappear() {
         releaseLayout()
         notes.close()
@@ -477,6 +479,7 @@ internal class Reading(
 
     private fun go(index: Int, fromEnd: Boolean = false) {
         if (index < 0 || loading || leaving) return
+        stopVoice()
         turns.Cancel()
         showType = false
         val cached = sections.firstOrNull { it.page.Index == index }
@@ -518,6 +521,7 @@ internal class Reading(
 
     private fun returnToShelf() {
         if (leaving) return
+        stopVoice()
         leaving = true
         cancelLoad()
         session.Flush { failure ->

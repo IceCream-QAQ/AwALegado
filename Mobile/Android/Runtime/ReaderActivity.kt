@@ -6,6 +6,8 @@ import Android.Views.Keycode
 import Android.Views.Surface
 import AwAUI.Android.*
 import AwAUI.AppHostContext
+import AwAUI.Media.MediaRegistry
+import AwAUI.Media.Android.AndroidMediaBackend
 import AwAUI.Platform.*
 import AwAUI.UI.*
 import AwAUI.WebView.WebViewRegistry
@@ -25,6 +27,7 @@ abstract class ReaderActivity : AwAUIActivity(), IVolumeButtons {
     private var renderingSurface: Surface? = null
 
     override fun Configure(builder: AndroidAppBuilder) {
+        MediaRegistry.RegisterDefault(AndroidMediaBackend(ApplicationContext ?: this))
         AppTheme.Use(AppTheme.None)
         WebViewRegistry.RegisterDefault(AndroidWebViewBackend())
         builder.UseStyleSheet(styles)
