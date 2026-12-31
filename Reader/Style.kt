@@ -58,7 +58,8 @@ ${readingPapers.joinToString("\n") { it.style }}
 button { display:flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer;
   color:var(--foreground); border:none; background-color:transparent;
   border-radius:6px; padding:0; height:30px; font-size:13px; }
-button:hover { background-color:var(--hover); }
+/* :where keeps the input mode from raising selector specificity. */
+:where([data-hover]) button:hover { background-color:var(--hover); }
 button:active { background-color:var(--selected); }
 button:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 button:disabled { opacity:0.38; cursor:default; }
@@ -76,18 +77,18 @@ button:disabled { opacity:0.38; cursor:default; }
 .quiet { color:var(--secondary); }
 .symbol { width:30px; }
 .glyph { font-size:16px; }
-.quiet:hover { color:var(--foreground); }
+:where([data-hover]) .quiet:hover, .quiet:active { color:var(--foreground); }
 .command { padding:0 9px; }
 .link { font-size:12px; color:var(--secondary); height:28px; }
-.link:hover { color:var(--foreground); background-color:transparent; }
+:where([data-hover]) .link:hover, .link:active { color:var(--foreground); background-color:transparent; }
 .primary, .outline { border-radius:7px; font-weight:500; height:36px; font-size:13px; padding:0 14px; }
 .primary { color:var(--inverse); background-color:var(--primary); }
-.primary:hover { background-color:var(--pressed); }
+:where([data-hover]) .primary:hover, .primary:active { background-color:var(--pressed); }
 .outline { border:1px solid var(--input); background-color:var(--surface); box-shadow:0 1px 2px #0000000a; }
-.outline:hover { background-color:var(--soft); }
+:where([data-hover]) .outline:hover, .outline:active { background-color:var(--soft); }
 .segments { padding:3px; border-radius:8px; background-color:var(--soft); flex-shrink:0; }
 .segment { height:28px; width:31px; border-radius:5px; color:var(--muted); }
-.segment:hover { color:var(--foreground); background-color:var(--hover); }
+:where([data-hover]) .segment:hover, .segment:active { color:var(--foreground); background-color:var(--hover); }
 .segment.selected { color:var(--foreground); background-color:var(--plate); box-shadow:0 1px 3px #00000021; }
 .segment:focus-visible { outline-offset:0; }
 .field { border:1px solid var(--input); border-radius:7px; height:37px; padding:0 10px; flex-shrink:0;
@@ -123,11 +124,11 @@ button:disabled { opacity:0.38; cursor:default; }
 .compact .sourceBadge { font-size:12px; }
 .compact .sidebar .symbol { width:44px; height:44px; }
 .nav.current { background-color:var(--selected); color:var(--foreground); font-weight:600; }
+.tile { min-width:0; padding:8px; height:233px; border-radius:9px; }
+:where([data-hover]) .tile:hover { background-color:var(--soft); }
+.row { height:56px; padding:0 10px; }
 .nav:focus-visible, .tile:focus-visible, .row:focus-visible { background-color:var(--selected); outline:none; }
 .nav.current:focus-visible { outline:2px solid var(--ring); outline-offset:-2px; }
-.tile { min-width:0; padding:8px; height:233px; border-radius:9px; }
-.tile:hover { background-color:var(--soft); }
-.row { height:56px; padding:0 10px; }
 .titlebar { font-size:15px; font-weight:600; }
 .bottom { flex-shrink:0; height:48px; padding:0 20px; border-top:1px solid var(--line); }
 .plate { background-color:var(--soft); border-radius:7px; }
@@ -136,7 +137,7 @@ button:disabled { opacity:0.38; cursor:default; }
 .base.contrast .paperBody .muted, .base.contrast .paperBody .note { color:var(--foreground); }
 .discussion { width:322px; height:100%; flex-shrink:0; padding:0 17px;
   background-color:var(--sidebar); border-left:1px solid var(--line); }
-.reviewScrim, .reviewScrim:hover, .reviewScrim:active { position:absolute; z-index:4;
+button.reviewScrim { position:absolute; z-index:4;
   border-radius:0; background-color:#00000042; }
 .discussion.reviewSheet { position:absolute; bottom:-100%; z-index:5; max-height:660px;
   border:1px solid var(--line); border-radius:20px; overflow:hidden; background-color:var(--canvas);
@@ -144,18 +145,18 @@ button:disabled { opacity:0.38; cursor:default; }
 .reviewGrip { background-color:var(--muted); opacity:0.48; }
 .reviewSheet .symbol { width:44px; height:44px; }
 .comment { padding:0 6px; height:28px; color:var(--secondary); border-radius:7px; }
-.comment:hover, .selectedComment { background-color:var(--selected); color:var(--foreground); }
+:where([data-hover]) .comment:hover, .comment:active, .selectedComment { background-color:var(--selected); color:var(--foreground); }
 .commentBody { font-size:14px; line-height:22px; overflow-wrap:anywhere; }
 .reviewVoice { width:182px; max-width:100%; height:44px; border-radius:12px; padding:0 10px;
   align-self:flex-start; color:var(--foreground); background-color:var(--soft); font-size:13px; }
-.reviewVoice:hover { background-color:var(--selected); }
+:where([data-hover]) .reviewVoice:hover { background-color:var(--selected); }
 .voiceIcon { flex-shrink:0; border-radius:13px; background-color:var(--primary); color:var(--inverse);
   justify-content:center; align-items:center; }
 .compact .reviewVoice { font-size:14px; }
 .commentPicture { display:flex; max-width:100%; overflow:hidden; border-radius:8px; margin:5px 0; background-color:var(--soft); }
 #picture-viewer { position:fixed; top:0; left:0; width:100%; height:100%; z-index:10; background-color:#101010f5; }
-.pictureBackdrop, .pictureBackdrop:hover, .pictureBackdrop:active { background-color:transparent; border-radius:0; padding:12px; }
-.pictureClose, .pictureClose:hover { position:absolute; top:10px; right:10px; color:white; border-radius:22px; background-color:#242424c0; }
+button.pictureBackdrop { background-color:transparent; border-radius:0; padding:12px; }
+button.pictureClose { position:absolute; top:10px; right:10px; color:white; border-radius:22px; background-color:#242424c0; }
 .avatar { align-items:center; justify-content:center; background-color:var(--selected); color:var(--secondary); }
 
 .settingsPanel { position:relative; z-index:1; background-color:var(--canvas); border:1px solid var(--line); border-radius:16px;
@@ -171,8 +172,8 @@ button:disabled { opacity:0.38; cursor:default; }
 .noteEditor:focus { outline:none; border-color:var(--ring); }
 .paperAuto { height:34px; color:var(--secondary); }
 .paperChip { height:54px; border:1px solid #80808046; border-radius:10px; }
+:where([data-hover]) .paperChip:hover, .paperChip:active { border-color:var(--secondary); }
 .paperChip.chosen { border:2px solid var(--foreground); }
-.paperChip:hover { border-color:var(--secondary); }
 .compact .paperAuto { height:44px; }
 .turnChoice { height:68px; color:var(--secondary); border:1px solid var(--line); border-radius:10px; }
 .turnChoice.selected { color:var(--foreground); background-color:var(--soft); border:1.5px solid var(--foreground); }

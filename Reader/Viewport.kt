@@ -1,7 +1,10 @@
 package awalegado
 
+import AwAUI.Platform.PointerButtons
+import AwAUI.Platform.PointerType
 import AwAUI.Platform.Thickness
 import AwAUI.UI.Node
+import AwAUI.UI.PointerEvent
 import AwAUI.UI.UIRoot
 import awaui.kotlin.*
 import kotlin.math.ceil
@@ -51,10 +54,26 @@ internal class Viewport {
     }
 }
 
+// AwAUI can synthesize mouse enter/leave at the last touch position after
+// layout. Only actual pointer moves and presses should change the input mode.
+// The window root keeps that mode across screens without rebuilding the view.
+private fun trackPointer(event: PointerEvent, moving: Boolean) {
+    if (event.IsSynthetic) return
+    val root = event.CurrentTarget?.Root?.RootElement ?: return
+    val hover = event.PointerType == PointerType.Mouse ||
+        (moving && event.PointerType == PointerType.Pen && event.Buttons == PointerButtons.None && event.Pressure == 0f)
+    if (hover != (root.GetAttribute("data-hover") != null))
+        root.SetAttributeOverride("data-hover", if (hover) "" else null)
+}
+
 internal fun <N : Node> N.screen(appearance: Appearance, viewport: Viewport, paper: ReadingPaper? = null) =
     classes(appearance.classesFor(paper?.dark ?: appearance.dark) +
         (if (paper == null) "" else " paper-${paper.key}") +
         (if (viewport.compact) " compact" else "")).css(viewport.padding)
+        .configureElement {
+            it.OnPointerDownCapture = { event -> trackPointer(event, moving = false) }
+            it.OnPointerMoveCapture = { event -> trackPointer(event, moving = true) }
+        }
 
 // Keep the scrolling surface mounted behind a compact panel so closing it
 // restores the original position without reloading its contents.

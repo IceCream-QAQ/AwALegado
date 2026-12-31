@@ -121,11 +121,44 @@ internal class ResizeChecks(
     private fun touch(phase: RawPointerEventType, point: Point) {
         timestamp += 42
         var event = RawPointerEvent(phase, PointerType.Touch, 3L, point,
-            if (phase == RawPointerEventType.Move) PointerButtons.None else PointerButtons.Left,
-            if (phase == RawPointerEventType.Up) PointerButtons.None else PointerButtons.Left,
+            if (phase == RawPointerEventType.Move || phase == RawPointerEventType.Cancel) PointerButtons.None else PointerButtons.Left,
+            if (phase == RawPointerEventType.Up || phase == RawPointerEventType.Cancel) PointerButtons.None else PointerButtons.Left,
             KeyModifiers.None, TimeSpan.FromMilliseconds(timestamp.toDouble()), 1f, 0f, 0f, false)
         window.SendPointer(byref(event))
         pump()
+    }
+
+    private fun hover(id: String, device: PointerType = PointerType.Mouse) {
+        timestamp += 42
+        var event = RawPointerEvent(RawPointerEventType.Move, device, 1L, get(id).BoundingRect.Center,
+            PointerButtons.None, PointerButtons.None, KeyModifiers.None, TimeSpan.FromMilliseconds(timestamp.toDouble()),
+            0f, 0f, 0f, false)
+        window.SendPointer(byref(event))
+        pump()
+    }
+
+    private fun background(id: String) = checkNotNull(get(id).ComputedStyle).BackgroundColor.Value
+
+    // Keep the pointer over the same button through a real layout pass.
+    // AwAUI may still consider it hovered, but a finger left no visible cursor.
+    private fun checkPointerSwitch(id: String, highlight: String) {
+        visible(id)
+        val idle = background(id)
+        val point = get(id).BoundingRect.Center
+        val size = window.ClientSize
+        hover(id)
+        check(background(id) == Color.Parse(highlight) && background(id) != idle) { "Mouse hover missing on $id" }
+        touch(RawPointerEventType.Down, point)
+        check(background(id) != idle) { "Touch press missing on $id" }
+        touch(RawPointerEventType.Cancel, point)
+        resize(Size(size.Width + 2f, size.Height), window.SafeAreaInsets)
+        check(background(id) == idle) { "Stale hover on $id after touch cancellation and resize" }
+        hover(id)
+        check(background(id) == Color.Parse(highlight)) { "Mouse hover did not resume on $id" }
+        touch(RawPointerEventType.Down, get(id).BoundingRect.Center)
+        touch(RawPointerEventType.Cancel, get(id).BoundingRect.Center)
+        resize(size, window.SafeAreaInsets)
+        check(background(id) == idle)
     }
 
     fun tap(id: String) {
@@ -150,9 +183,21 @@ internal class ResizeChecks(
             check(get("connect").BoundingRect.Height >= 44f)
         }
         try {
+            checkPointerSwitch("connect", "#383838")
             settings.SetPointerCapabilities(PointerCapability.Coarse, PointerCapability.Coarse)
             resize(Size(1920f, 1080f))
             checkForm()
+            checkPointerSwitch("close-library-sheet", "#f0f0f0")
+            hover("account-mode")
+            check(background("account-mode") == Color.White)
+            hover("web-mode", PointerType.Pen)
+            check(background("web-mode") == Color.Parse("#f0f0f0"))
+            tap("remember")
+            resize(Size(1918f, 1080f))
+            check(get("remember").GetAttribute("aria-checked") == "true")
+            check(checkNotNull(get("remember").ComputedStyle).Color.Value == Color.Parse("#525252"))
+            tap("remember")
+            println("PASS mouse, touch, pen hover, selection and relayout on fine and coarse pointers")
             resize(Size(1025f, 769f), scale = 2.0)
             checkForm()
             saveFrame(host, "$prefix-tablet-login.png")
@@ -200,6 +245,7 @@ internal class ResizeChecks(
         check(locate(host.Root.RootElement, "library-sheet") == null)
         check(!get("shelf").IsInert)
         resize(original)
+        checkPointerSwitch("connect-legado", "#f5f5f5")
         println("PASS mobile sheet drag dismissal and return to the shelf")
     }
 
@@ -290,6 +336,7 @@ internal class ResizeChecks(
             val offset = scroll.OffsetY
             tap("review-2")
             opened()
+            checkPointerSwitch("close-reviews", "#f0f0f0")
             visible("replies-0")
             saveFrame(host, "$prefix-phone-reviews.png")
             drag("review-handle", 0f, 28f)
