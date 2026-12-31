@@ -32,11 +32,13 @@ internal class FrameClock {
     }
 }
 
-private const val bottomGap = 6
-
-class ReviewSheet(private val close: () -> Unit) {
+class ReviewSheet(private val bottomGap: Int = 6, private val close: () -> Unit) {
     val Panel = Ref<Element>()
     val Scrim = Ref<Element>()
+    // Forms restrict dragging to the header so cursor and selection gestures
+    // in a text field never dismiss the panel.
+    val DragHandle = Ref<Element>()
+    private var gestureTarget: Element? = null
     private val pan = PanGestureRecognizer().apply {
         MaxDistance = 12f
         LockAxis = true
@@ -58,7 +60,7 @@ class ReviewSheet(private val close: () -> Unit) {
         pan.Cancelled.subscribe { if (dragging) settle(false) }
     }
 
-    fun Layout() {
+    fun Layout(animate: Boolean = true) {
         val view = Panel.Current
         val shade = Scrim.Current
         if (view?.IsAttached != true || shade?.IsAttached != true) {
@@ -79,9 +81,12 @@ class ReviewSheet(private val close: () -> Unit) {
         panel = view
         scrim = shade
         travel = distance
-        view.AddGestureRecognizer(pan)
-        applyOffset(1f)
-        settle(false)
+        gestureTarget = DragHandle.Current ?: view
+        gestureTarget?.AddGestureRecognizer(pan)
+        if (animate) {
+            applyOffset(1f)
+            settle(false)
+        } else applyOffset(0f)
     }
 
     // The ScrollView consumes downward input until the list reaches its top.
@@ -161,7 +166,8 @@ class ReviewSheet(private val close: () -> Unit) {
         clock.stop()
         dragging = false
         closing = false
-        panel?.RemoveGestureRecognizer(pan)
+        gestureTarget?.RemoveGestureRecognizer(pan)
+        gestureTarget = null
         panel?.SetStyleOverride("bottom", null)
         scrim?.ClearVisualOverride()
         panel = null

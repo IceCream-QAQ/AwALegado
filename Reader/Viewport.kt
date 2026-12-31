@@ -15,11 +15,12 @@ internal class Viewport {
         private set
     var padding by state("")
         private set
+    var bottomInset by state(0)
+        private set
     // A tablet can fit a navigation rail and still need touch-sized controls.
     // Decide each region independently instead of inferring a device type.
     private var touch by state(false)
     val compact get() = width < 880 || height < 510 || touch
-    val splitLogin get() = width >= 840 && height >= 510
     val dockLibrary get() = width >= 768 && height >= 510
     val libraryWidth get() = (width / 5).coerceIn(if (compact) 224 else 208, 252)
     val dockToc get() = width >= 740 && height >= 420
@@ -38,6 +39,7 @@ internal class Viewport {
             val top = ceil(area.Top).toInt()
             val right = ceil(area.Right).toInt()
             val bottom = ceil(area.Bottom).toInt()
+            bottomInset = bottom
             width = (size.Width.toInt() - left - right).coerceAtLeast(1)
             height = (size.Height.toInt() - top - bottom).coerceAtLeast(1)
             padding = if (area.IsZero) "" else "padding:${top}px ${right}px ${bottom}px ${left}px"

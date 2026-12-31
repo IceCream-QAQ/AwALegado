@@ -7,6 +7,12 @@ import System.IO.InvalidDataException
 
 // Deliberately not a data class: toString must not expose credentials.
 class SavedConnection internal constructor(data: String) {
+    companion object {
+        fun Create(address: String, credential: String) = SavedConnection(address.trim() + "\n" + credential)
+    }
+
+    internal fun encoded() = Address + "\n" + (if (IsAccount) "jwt:" else "") + Credential
+
     val Address: String
     val Credential: String
     val IsAccount: Boolean
@@ -32,27 +38,32 @@ abstract class LoginStore {
     protected abstract fun Write(data: String)
     protected abstract fun Delete()
 
-    fun Load(post: (Action) -> Unit, done: (SavedConnection?, Boolean) -> Unit) {
+    // One validated record remains byte-for-byte compatible with v1. A
+    // credential and its address cannot contain LF, including in legacy data.
+    private fun parse(value: String?): List<SavedConnection> {
+        if (value == null) return emptyList()
+        val parts = value.split('\n')
+        if (parts.size % 2 != 0) throw InvalidDataException()
+        val result = mutableListOf<SavedConnection>()
+        for (i in parts.indices step 2) result.add(SavedConnection(parts[i] + "\n" + parts[i + 1]))
+        return result
+    }
+
+    fun Load(post: (Action) -> Unit, done: (List<SavedConnection>, Boolean) -> Unit) {
         backgroundTask {
             try {
-                val saved = Read()?.let { SavedConnection(it) }
+                val saved = parse(Read())
                 post { done(saved, true) }
-            } catch (_: Exception) { post { done(null, false) } }
+            } catch (_: Exception) { post { done(emptyList(), false) } }
         }
     }
 
-    fun Change(address: String, credential: String?, post: (Action) -> Unit, done: (Boolean) -> Unit) {
+    fun Save(items: List<SavedConnection>, post: (Action) -> Unit, done: (Boolean) -> Unit) {
         backgroundTask {
             val ok = try {
-                if (credential == null) {
-                    Delete()
-                    if (Read() != null) throw IOException()
-                } else {
-                    val value = address.trim() + "\n" + credential
-                    SavedConnection(value)
-                    Write(value)
-                    if (Read() != value) throw IOException()
-                }
+                val value = if (items.isEmpty()) null else items.joinToString("\n") { it.encoded() }
+                if (value == null) Delete() else Write(value)
+                if (Read() != value) throw IOException()
                 true
             } catch (_: Exception) { false }
             post { done(ok) }

@@ -22,7 +22,6 @@ class Session internal constructor(
     companion object {
         fun Local(storage: ReaderStorage, dispatch: (Action) -> Unit) =
             Session(LocalLibrary(storage), "本地书架", dispatch)
-        val Artwork = Resources.Read("Paper.png")
 
         fun Explain(ex: Exception): String = when (ex) {
             is ReaderError -> ex.Message
@@ -35,6 +34,7 @@ class Session internal constructor(
 
     val IsSample = library is Samples
     val IsLocal = library is LocalLibrary
+    val Scope = (library as? IAnnotatedLibrary)?.Marks?.Scope ?: if (IsSample) "samples" else "local"
     var Notes: NotebookSync? = null
         private set
     var Pictures: ThumbnailStore? = null
@@ -49,6 +49,7 @@ class Session internal constructor(
     val IsAccount = library is AccountLibrary
     val SupportsReviews = library is IReviewSource
     private val request = RequestSlot(dispatch)
+    private val inventory = RequestSlot(dispatch)
     // Neither neighbour should cancel or block the other (or a direct jump).
     private val previousChapter = RequestSlot(dispatch)
     private val nextChapter = RequestSlot(dispatch)
@@ -76,7 +77,7 @@ class Session internal constructor(
     }
 
     fun Shelf(done: (Array<Book>) -> Unit, error: (String) -> Unit) =
-        request.run({ library.Shelf(it) }, { Notes?.Shelf(it); done(it) }, error)
+        inventory.run({ library.Shelf(it) }, { Notes?.Shelf(it); done(it) }, error)
 
     fun Import(load: suspend (LocalLibrary, CancellationToken) -> Book?, done: (Book?) -> Unit, error: (String) -> Unit) {
         val local = library as? LocalLibrary ?: return
@@ -92,10 +93,12 @@ class Session internal constructor(
         request.run({ local.Remove(id); true }, { done() }, error)
     }
 
-    fun Open(id: Long, done: (Detail, Page) -> Unit, error: (String) -> Unit) {
+    fun Open(id: Long, done: (Detail, Page) -> Unit, error: (String) -> Unit, chapter: Int? = null) {
         request.run({ ct ->
             val detail = library.Details(id, ct)
-            val page = library.Read(id, detail.ResumeIndex(), ct)
+            if (chapter != null && detail.Chapters.none { it.Index == chapter && !it.IsVolume })
+                throw ReaderError("原章节已不在目录中，笔记仍保存在本机。")
+            val page = library.Read(id, chapter ?: detail.ResumeIndex(), ct)
             detail to page
         }, {
             saves = ProgressWriter(library)
@@ -134,6 +137,7 @@ class Session internal constructor(
         closed = true
         Pictures = null
         Notes?.Close()
+        inventory.close()
         request.close()
         previousChapter.close()
         nextChapter.close()

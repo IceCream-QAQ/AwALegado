@@ -110,6 +110,18 @@ button:disabled { opacity:0.38; cursor:default; }
 .sidebar { background-color:var(--sidebar); border-right:1px solid var(--line); flex-shrink:0; height:100%; }
 .sidebarLabel { color:var(--muted); font-size:12px; font-weight:500; padding:0 9px; }
 .nav { width:100%; height:34px; padding:0 10px; text-align:left; color:var(--secondary); }
+.libraryOption { height:66px; text-align:left; border-radius:9px; padding:0 7px; }
+.compact .libraryOption { height:70px; }
+.libraryOption .plate { justify-content:center; align-items:center; }
+.markEntry { text-align:left; height:auto; padding:15px 12px; border-radius:9px; }
+.emptyTitle { font-size:24px; font-weight:650; letter-spacing:-0.5px; }
+.compact .emptyTitle { font-size:22px; }
+.emptyAction { height:40px; border-radius:9px; font-size:14px; }
+.sidebarFooter { border-top:1px solid var(--line); padding:10px 0; }
+.sidebar .nav.sideAction { justify-content:flex-start; padding:0 10px; }
+.sourceBadge { font-size:11px; color:var(--muted); }
+.compact .sourceBadge { font-size:12px; }
+.compact .sidebar .symbol { width:44px; height:44px; }
 .nav.current { background-color:var(--selected); color:var(--foreground); font-weight:600; }
 .nav:focus-visible, .tile:focus-visible, .row:focus-visible { background-color:var(--selected); outline:none; }
 .nav.current:focus-visible { outline:2px solid var(--ring); outline-offset:-2px; }

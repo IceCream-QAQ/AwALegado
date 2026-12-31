@@ -141,27 +141,34 @@ internal class ResizeChecks(
         val primary = settings.PrimaryPointerCapability
         val any = settings.AnyPointerCapability
         val address = get("address")
-        fun checkForm(split: Boolean) {
+        fun checkForm() {
             val width = window.ClientSize.Width - window.SafeAreaInsets.Left.toFloat() - window.SafeAreaInsets.Right.toFloat()
-            val form = get("login-scroll").BoundingRect
-            check(abs(form.Width - (if (split) width / 2f else width)) <= 1f) { "Login column $form in $width" }
+            val panel = get("library-sheet").BoundingRect
+            check(abs(panel.Width - (if (width < 600f) width else 448f)) <= 1f)
             check(get("address") === address)
-            for (id in listOf("appearance-dark", "address", "connect", "sample")) visible(id)
-            check(get("sample").BoundingRect.Height >= 44f)
+            for (id in listOf("close-library-sheet", "address", "connect", "account-mode")) visible(id)
+            check(get("connect").BoundingRect.Height >= 44f)
         }
         try {
             settings.SetPointerCapabilities(PointerCapability.Coarse, PointerCapability.Coarse)
             resize(Size(1920f, 1080f))
-            checkForm(true)
+            checkForm()
             resize(Size(1025f, 769f), scale = 2.0)
-            checkForm(true)
+            checkForm()
             saveFrame(host, "$prefix-tablet-login.png")
             resize(Size(789f, 592f))
-            checkForm(false)
+            checkForm()
+            resize(Size(390f, 844f), Thickness(0.0, 47.0, 0.0, 34.0))
+            waitForLibrarySheet(host) { pump() }
+            checkForm()
+            check(abs(get("library-sheet").BoundingRect.Bottom - 844f) < 1.0f)
+            check(get("connect").BoundingRect.Bottom <= 810f)
+            check(checkNotNull(host.Root.RootElement.ScrollController).MaxOffset.Y < 1f)
+            saveFrame(host, "$prefix-connection-safe.png")
             resize(Size(844f, 510f))
-            checkForm(true)
+            checkForm()
             resize(Size(888f, 550f), Thickness(22.0, 16.0, 22.0, 24.0))
-            checkForm(true)
+            checkForm()
         } finally {
             settings.SetPointerCapabilities(primary, any)
             resize(original)
@@ -177,6 +184,23 @@ internal class ResizeChecks(
         resize(original)
         visible("secret")
         check(secret.IsFocused)
+    }
+
+    fun pullLibrarySheet() {
+        resize(Size(390f, 844f), Thickness(0.0, 47.0, 0.0, 34.0))
+        waitForLibrarySheet(host) { pump() }
+        val p = get("sheet-header").BoundingRect.Center
+        touch(RawPointerEventType.Down, p)
+        for (i in 1..8) touch(RawPointerEventType.Move, Point(p.X, p.Y + i * 17f))
+        touch(RawPointerEventType.Up, Point(p.X, p.Y + 136f))
+        for (i in 0..80) {
+            pump()
+            if (locate(host.Root.RootElement, "library-sheet") == null) break
+        }
+        check(locate(host.Root.RootElement, "library-sheet") == null)
+        check(!get("shelf").IsInert)
+        resize(original)
+        println("PASS mobile sheet drag dismissal and return to the shelf")
     }
 
     private fun checkPanelBounds() {

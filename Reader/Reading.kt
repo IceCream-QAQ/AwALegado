@@ -37,8 +37,11 @@ internal class Reading(
     private val detail: Detail,
     initial: Page,
     private val settings: ReadingSettings,
+    initialMark: Mark?,
     private val back: (Book) -> Unit
 ) : View() {
+    val atEnd get() = page.Next < 0 && current.height > 0 &&
+        scroll.OffsetY + scroll.ViewportSize.Height >= start(current) + current.height - 1.0
     private val book = detail.Book
     private fun section(value: Page): ChapterSection = ChapterSection(value, session, book) { changed -> onSectionChanged(changed) }
     private var current by state(section(initial))
@@ -89,7 +92,7 @@ internal class Reading(
     private val notes = NotebookPanel(book, checkNotNull(session.Notes), { repaintMarks() },
         { currentBookmark() }, { visit(it) })
     private var selection by state(false)
-    private var destination: Mark? = null
+    private var destination: Mark? = initialMark
     private var paintedWidth = -1
     private val filter = ref()
     private var aligning = true
@@ -176,7 +179,8 @@ internal class Reading(
         settings.Orientation?.Request(phonePortrait)
         preloadNeighbours()
         locatePage(true)
-        if (book.DurChapterIndex != page.Index || (session.IsSample && !book.Started)) record(0, true)
+        val firstOpen = (session.IsLocal || session.IsSample) && !book.Started
+        if (destination == null && (book.DurChapterIndex != page.Index || firstOpen)) record(0, true)
         else showPosition()
     }
 

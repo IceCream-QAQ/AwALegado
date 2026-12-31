@@ -25,6 +25,26 @@ internal fun UiScope.landscape(width: Int) {
     Icon(hills).width(width).height(width * 166 / 430).classes("secondary").css("align-self:end")
 }
 
+private val emptyBooks = artwork(256, 144, """
+    <ellipse cx="128" cy="130" rx="107" ry="7" fill="currentColor" opacity=".065"/>
+    <circle cx="128" cy="72" r="68" fill="currentColor" opacity=".04"/>
+    <circle cx="154" cy="32" r="15" fill="currentColor" opacity=".09"/>
+    <path d="M16 79L57 47L75 61L103 34L137 62L161 44L194 67L207 57L241 79Z" fill="currentColor" opacity=".09"/>
+    <path d="M9 90L44 65L67 78L97 55L124 73L154 51L183 72L208 64L246 90Z" fill="currentColor" opacity=".13"/>
+    <g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M75 28q5 0 8 4q3 -5 9 -6M102 17q4 0 6 3q2 -4 7 -5" stroke-width="1.7"/>
+        <path d="M38 63L126 84L218 63V120Q160 115 128 132Q91 115 38 120Z" fill="currentColor" stroke-width="2.3"/>
+        <path d="M45 61Q89 58 128 80Q167 58 211 61V114Q164 112 128 128Q92 112 45 114Z" fill="#fafafa" stroke="#585858" stroke-width="1"/>
+        <path d="M52 54Q95 53 128 78Q161 53 204 54V109Q163 108 128 126Q93 108 52 109Z" fill="#fdfdfd" stroke="#555555" stroke-width="1.6"/>
+        <path d="M128 78V125M65 68Q93 70 115 85M65 78Q93 80 115 94M65 88Q87 90 100 97M191 68Q163 70 141 85M191 78Q163 80 141 94M191 88Q170 90 151 101" stroke="#aaa" stroke-width="1.2"/>
+    </g>
+    <path d="M174 59L185 56V92L179 88L174 95Z" fill="#444"/>
+""")
+
+internal fun UiScope.emptyArtwork(width: Int) {
+    Icon(emptyBooks).width(width).height(width * 9 / 16).classes("secondary")
+}
+
 private fun cover(body: String) = artwork(120, 170, body + """
     <path fill="#000000" opacity=".11" d="M0 0 H5 V170 H0Z"/>
     <path stroke="#ffffff" opacity=".35" d="M5 0 V170"/>
@@ -70,7 +90,7 @@ private val jackets = listOf(
         <g fill="#eeeeee"><circle cx="78" cy="72" r="10"/><circle cx="92" cy="71" r="9"/><circle cx="84" cy="60" r="9"/></g><circle cx="84" cy="69" r="6" fill="#8f8f8f"/>""")
 )
 
-internal fun UiScope.jacket(book: Book, covers: ThumbnailList, w: Int, mini: Boolean = false) {
+internal fun UiScope.jacket(book: Book, covers: ThumbnailList, w: Int, mini: Boolean = false, suffix: String = book.Id.toString()) {
     val position = covers.bind(book, book.Id, book.CustomCoverUrl, book.CoverUrl)
     val image = position?.image
     val name = book.Name
@@ -84,7 +104,7 @@ internal fun UiScope.jacket(book: Book, covers: ThumbnailList, w: Int, mini: Boo
                 .css("text-align:center;margin-top:${w / 5}px;line-height:20px")
                 .foregroundColor(Color(if (slot % 2 == 0) "#171717" else "#ffffff"))
         }
-        if (image != null && !image.failed) Image(image).key("artwork").id("cover-${book.Id}")
+        if (image != null && !image.failed) Image(image).key("artwork").id("cover-$suffix")
             .width(w).height(h).css("object-fit:cover").accessibilityLabel("《$name》封面")
     }.width(w).height(h).fixed().css(if (mini) "border-radius:2px;overflow:hidden" else
         "border-radius:2px 5px 5px 2px;overflow:hidden;box-shadow:0 3px 6px #0000001a")

@@ -41,6 +41,10 @@ class Launcher {
         MediaRegistry.RegisterDefault(DesktopMedia.CreateBackend())
         WebViewRegistry.RegisterDefault(DesktopWebView.CreateBackend())
         AppTheme.Use(AppTheme.None)
+        if (args.size == 3 && args[0] == "--check-libraries") {
+            checkLibraries(args[1], args[2].toInt())
+            return
+        }
         if (args.size >= 2 && (args[0] == "--frames" || args[0] == "--check-local" || args[0] == "--check-account")) {
             if (OperatingSystem.IsMacOS() && args[0] != "--frames" &&
                 System.Environment.GetEnvironmentVariable("AWALEGADO_TEST_VOICE") == "native") {
@@ -106,6 +110,8 @@ private fun preview(args: Array<String>) {
             check(!target.IsDisabled) { "Disabled: $id" }
             host.Root.Input.DispatchClick(target)
             platform.RunFrame()
+            if (id in listOf("settings", "add-library", "connect-legado"))
+                waitForLibrarySheet(host) { pump() }
             if (id == "close-reviews") waitForReviews(host, true) { pump() }
         }
         fun systemBack() {
@@ -124,8 +130,10 @@ private fun preview(args: Array<String>) {
         fun openLibrary() {
             if (find("library-sidebar") == null) click("toggle-sidebar")
         }
-        fun closeDrawer() {
-            if (find("close-library") != null) click("close-library")
+        fun settings() {
+            openLibrary()
+            click("settings")
+            waitFor("sample")
         }
         fun showToc() {
             if (find("chapters") == null) click("toc")
@@ -149,6 +157,20 @@ private fun preview(args: Array<String>) {
         fun scroll() = checkNotNull(find("article")?.ScrollController)
         val resize = if (!live && args.size == 2) ResizeChecks(host, window, prefix) { pump() } else null
         for (tick in 0..8) pump()
+        waitFor("import-first")
+        check(find("connect") == null && find("address") == null && !app.navigateBack())
+        saveFrame(host, "$prefix-home.png")
+        if (resize != null) {
+            click("connect-legado")
+            resize.pullLibrarySheet()
+        }
+        openLibrary()
+        click("add-library")
+        waitFor("provider-legado")
+        saveFrame(host, "$prefix-add.png")
+        click("provider-legado")
+        waitFor("address")
+        check(find("shelf")?.IsInert == true)
         saveFrame(host, "$prefix-connect.png")
         resize?.login(platform.HeadlessSettings)
         fun menuAction(name: String) {
@@ -199,11 +221,9 @@ private fun preview(args: Array<String>) {
             checkField("address")
             saveFrame(host, "$prefix-focus.png")
             check(find("username") == null && find("secret") == null)
-            click("appearance-dark")
-            saveFrame(host, "$prefix-dark-connect.png")
-            click("appearance-light")
-            click("appearance-system")
             platform.AppearancePreference.PrefersDark = true
+            pump()
+            saveFrame(host, "$prefix-dark-connect.png")
             pump()
             address.Focus()
             pump()
@@ -243,7 +263,6 @@ private fun preview(args: Array<String>) {
             check(find("help")?.GetAttribute("aria-expanded") == "true")
             systemBack()
             check(find("help")?.GetAttribute("aria-expanded") == "false")
-            check(!app.navigateBack()) { "The login root should defer to the system" }
             click("web-mode")
             check(find("secret") == null && find("username") == null)
             saveFrame(host, "$prefix-web.png")
@@ -815,8 +834,10 @@ private fun preview(args: Array<String>) {
             window.TypeKey(PhysicalKey.Enter)
             pump()
         } else {
-            click("local")
+            systemBack()
+            systemBack()
             waitFor("import-first")
+            check(find("address") == null && !app.navigateBack())
             for (i in 0..100) { if (find("notice") == null) break; pump() }
             val picker = platform.HeadlessStorageProvider
             picker.EnqueueOpenFile(picker.CreateFile("山水集.txt", "第一章 湖心\n窗前的湖面泛起点点涟漪。\n石桥的另一端，灯火明灭。\n第二章 晚风\n渡口无人。" +
@@ -833,11 +854,21 @@ private fun preview(args: Array<String>) {
             click("back")
             waitFor("shelf")
             resize?.returnedToShelf(app)
+            openLibrary()
+            click("library-4")
+            waitFor("library-note-0")
+            saveFrame(host, "$prefix-library-notes.png")
+            click("library-note-0")
+            waitFor("article")
+            click("back")
+            waitFor("library-note-0")
             systemBack()
-            waitFor("connect")
+            settings()
+            saveFrame(host, "$prefix-preferences.png")
             click("sample")
         }
-        waitFor("shelf")
+        waitFor("book-1")
+        check(find("library-sheet") == null)
         if (withPictures) {
             decoded("cover-3")
             decoded("cover-4")
@@ -845,7 +876,13 @@ private fun preview(args: Array<String>) {
             saveFrame(host, "$prefix-covers.png")
         }
         saveFrame(host, "$prefix-shelf.png")
-        if (live) check(!app.navigateBack()) { "System back must not disconnect a real account" }
+        if (live) {
+            systemBack()
+            waitFor("book-remote-1-1")
+            check(!app.navigateBack()) { "System back must not disconnect a real account" }
+            openLibrary()
+            click("source-remote-1")
+        }
         primary(PhysicalKey.KeyF)
         check(find("search")?.IsFocused == true) { "Find must work with no preceding click" }
         type("search", "湖")
@@ -867,19 +904,20 @@ private fun preview(args: Array<String>) {
         click("library-1")
         if (!live) check(find("book-1") == null)
         systemBack()
-        check(find("book-1") != null && find("shelf") != null)
+        check(find(if (live) "book-remote-1-1" else "book-1") != null && find("shelf") != null)
         openLibrary()
         click("library-2")
         if (!live) check(find("book-1") != null)
         openLibrary()
         click("library-0")
-        openLibrary()
+        if (live) { openLibrary(); click("source-remote-1") }
+        settings()
         click("appearance-dark")
-        closeDrawer()
+        click("close-library-sheet")
         saveFrame(host, "$prefix-dark-shelf.png")
-        openLibrary()
+        settings()
         click("appearance-system")
-        closeDrawer()
+        click("close-library-sheet")
         checkNotNull(find("search")).Focus()
         primary(PhysicalKey.Digit2)
         check(find("list")?.HasClass("selected") == true)
@@ -1032,10 +1070,10 @@ private fun preview(args: Array<String>) {
         saveFrame(host, "$prefix-night.png")
         click("back")
         waitFor("shelf")
-        openLibrary()
+        settings()
         check(find("appearance-dark")?.HasClass("selected") == true)
         click("appearance-system")
-        closeDrawer()
+        click("close-library-sheet")
         if (live) {
             checkLongBook()
             click("book-3")
@@ -1048,7 +1086,8 @@ private fun preview(args: Array<String>) {
         }
         if (!live) {
             systemBack()
-            waitFor("connect")
+            waitFor("shelf")
+            check(find("book-1") == null && find("continue") != null)
             check(!app.navigateBack())
             check(storage.GetAsync(LoginStore.Slot, CancellationToken.None).GetAwaiter().GetResult() == null)
         }
@@ -1064,17 +1103,21 @@ private fun checkRemembered(storage: MemorySecureStorage, jwt: Boolean) {
     val entry = checkNotNull(storage.GetAsync(LoginStore.Slot, CancellationToken.None).GetAwaiter().GetResult())
     check(entry.startsWith("http://127.0.0.1:18955\n" + if (jwt) "jwt:" else "lgd_"))
     if (jwt) check(!entry.contains(checkNotNull(System.Environment.GetEnvironmentVariable("AWALEGADO_TEST_PASSWORD"))))
-    val app = Home(false, PlatformLoginStore(storage))
+    val app = Home(true, PlatformLoginStore(storage))
     headless(app, Size(390f, 844f), styles) { host, platform ->
         fun find(id: String) = locate(host.Root.RootElement, id)
         fun pump() { Thread.Sleep(16); platform.RunFrame() }
-        for (i in 0..500) { pump(); if (find("shelf") != null || find("error") != null) break }
-        check(find("book-1") != null && find("notice") == null) { "Saved login did not restore shelf" }
+        for (i in 0..500) { pump(); if (find("book-remote-1-1") != null) break }
+        check(find("book-remote-1-1") != null && find("notice") == null) { "Saved login did not restore shelf" }
         host.Root.Input.DispatchClick(checkNotNull(find("toggle-sidebar")))
         pump()
+        host.Root.Input.DispatchClick(checkNotNull(find("manage-remote-1")))
+        pump()
         host.Root.Input.DispatchClick(checkNotNull(find("leave")))
-        for (i in 0..200) { pump(); if (find("connect")?.IsDisabled == false) break }
-        check(find("forget") == null && find("error") == null && find("remember")?.GetAttribute("aria-checked") == "false")
+        pump()
+        host.Root.Input.DispatchClick(checkNotNull(find("leave")))
+        for (i in 0..200) { pump(); if (find("import-first") != null && find("leave") == null) break }
+        check(find("import-first") != null && find("address") == null && find("leave") == null)
         check(storage.GetAsync(LoginStore.Slot, CancellationToken.None).GetAwaiter().GetResult() == null)
     }
     app.close()

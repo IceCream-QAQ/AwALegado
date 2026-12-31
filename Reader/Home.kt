@@ -5,13 +5,13 @@ import AwAUI.Platform.PhysicalKey
 import AwAUI.Platform.PointerButtons
 import AwAUI.Platform.FilePickerOptions
 import AwAUI.Platform.FilePickerFileType
-import AwAUI.UI.ImageSource
 import AwAUI.UI.KeyEvent
 import AwAUI.UI.Role
 import System.OperatingSystem
 import System.Exception
 import Legado.*
 import Legado.Paging.ReadingSettings
+import Legado.Paging.ReviewSheet
 import Legado.Verification.CapView
 import Legado.Verification.PlatformLoginStore
 import Legado.Verification.SiteLoginView
@@ -42,30 +42,35 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     private var exposed by state(false)
     private var remember by state(false)
     private var help by state(false)
-    private var stored by state(false)
+    private var vaultError by state(false)
+    private var confirmRemoval by state(false)
+    private var libraryName by state("")
     private var canRemember by state(true)
     private var storageBusy by state(false)
+    private var saving by state(false)
     private var busy by state("")
     private var message by state("")
     private var reader: Reading? = null
     private val readingSettings = ReadingSettings()
     fun readingOptions(): ReadingSettings = readingSettings
-    private var screen by state("connect")
-    private var session: Session? = null
+    private var screen by state("shelf")
+    private var candidate: Session? = null
+    private var foreground: Session? = null
+    private var editing: LibraryProvider? = null
+    private var remoteNumber = 0
+    private var notesRequest = 0
     var LibraryStorage: ReaderStorage? = null
-    private var previous: Session? = null
-    private var previousShelf = emptyArray<Book>()
-    private var shelf by state(emptyArray<Book>())
     private val viewport = Viewport()
     private val model = ShelfModel(viewport)
     private val updates get() = model.updates
-    private val updateVisible get() = updates?.visible == true && (screen == "connect" || screen == "shelf") &&
+    private val updateVisible get() = updates?.visible == true && (screen == "settings" || screen == "shelf") &&
         !storageBusy && busy.isEmpty() && verification == null
 
     private val appearance = Appearance()
     private val keyField = ref()
     private val formScroll = scrollController()
-    private val artwork = ImageSource.FromBytes(Session.Artwork, "paper")
+    private val librarySheet = ReviewSheet(0) { dismissSheet() }
+    private var presentingSheet = false
     private var storage: LoginStore? = null
 
     fun enableUpdates(destination: UpdateDestination? = null, client: ReleaseClient? = null) {
@@ -75,6 +80,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
 
     private var releaseListeners: () -> Unit = {}
     override fun onDisappear() {
+        librarySheet.Dispose()
         updates?.detach()
         releaseListeners()
         appearance.detach()
@@ -110,7 +116,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
             if (it == AwAUI.Platform.AppLifecycle.Active && screen != "reading") updates?.checkLatest(false)
             if (it == AwAUI.Platform.AppLifecycle.Background) reader?.stopVoice()
             if (it == AwAUI.Platform.AppLifecycle.Active && (screen == "reading" || screen == "shelf"))
-                session?.Notes?.Resume(shelf)
+                for (source in model.providers) if (source.error.isEmpty()) source.session?.Notes?.Resume(source.books)
         }
         val images = root.Images.Loaded.subscribe { source, error ->
             if (source is ReaderImage) {
@@ -119,9 +125,18 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
             }
         }
         val layout = root.LayoutCompleted.subscribe {
-            val connection = session
-            if (connection != null && screen == "shelf") model.covers.layout(connection, model.bookList.Current)
-            else model.covers.clear()
+            if (viewport.width < 600 && !saving) {
+                // Rotating or resizing an already open dialog must not slide
+                // the focused field out from under the on-screen keyboard.
+                librarySheet.Layout(presentingSheet)
+                if (librarySheet.Panel.Current != null) presentingSheet = false
+            } else librarySheet.Dispose()
+            for (source in model.providers) {
+                val connection = source.session
+                if (connection != null && screen != "reading" && screen != "website")
+                    source.covers.layout(connection, model.bookList.Current)
+                else source.covers.clear()
+            }
         }
         releaseListeners = {
             stopMeasuring(); keys.close(); pointer.close(); lifecycle.close()
@@ -130,22 +145,12 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         val vault = deviceStore ?: PlatformLoginStore(root.Platform.SecureStorage)
         storage = vault
         canRemember = vault.IsSupported
-        if (isolated || !canRemember) return
         val dispatcher = checkNotNull(root.Host?.Dispatcher)
-        storageBusy = true
-        vault.Load({ dispatcher.Post(it) }, { saved, ok ->
-            if (IsMounted && storage === vault) {
-                storageBusy = false
-                stored = !ok || saved != null
-                if (!ok) message = "无法读取保存的连接，请重新登录或选择「忘记连接」。"
-                else if (saved != null) {
-                    address = saved.Address
-                    account = saved.IsAccount
-                    remember = true
-                    connect(false, saved)
-                }
-            }
-        })
+        try {
+            attach(model.local, Session.Local(libraryStorage()) { dispatcher.Post(it) })
+            reload(model.local)
+        } catch (_: Exception) { model.local.error = "无法打开本地书架，请检查存储空间。" }
+        if (canRemember && (!isolated || deviceStore != null)) loadConnections()
     }
 
     private fun isBackKey(event: KeyEvent): Boolean = when (event.Modifiers) {
@@ -171,7 +176,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
             updates?.dismiss()
             return true
         }
-        if (storageBusy) return true
+        if (saving) return true
         when (screen) {
             "reading" -> reader?.navigateBack()
             "website" -> {
@@ -181,8 +186,8 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                 model.overlay && model.sidebar -> model.sidebar = false
                 busy.isNotEmpty() || message.isNotEmpty() -> cancel()
                 model.navigateBack() -> return true
-                session?.IsLocal == true -> disconnect()
-                session?.IsSample == true -> disconnect()
+                model.category != 0 -> select(model.selected)
+                model.selected != null -> select(null)
                 else -> return false
             }
             "connect" -> when {
@@ -197,37 +202,83 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                     embedded = false
                     Root?.FocusManager?.ClearFocus()
                 }
-                else -> return false
+                else -> dismissSheet()
             }
-            else -> return false
+            else -> dismissSheet()
         }
         return true
     }
 
-    private fun storeLogin(value: String?, done: () -> Unit = {}) {
-        if (value == null && !stored) { done(); return }
-        val vault = checkNotNull(storage)
+    private fun loadConnections() {
+        val vault = storage ?: return
         val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
         storageBusy = true
-        vault.Change(address, value, { dispatcher.Post(it) }, { ok ->
+        vault.Load({ dispatcher.Post(it) }, { saved, ok ->
             if (IsMounted && storage === vault) {
                 storageBusy = false
-                if (ok) stored = value != null
-                else {
-                    stored = true // Leave the explicit removal action available.
-                    remember = false
-                    message = if (value != null) "登录未保存，重启后需重新登录。" else "删除失败，请重试「忘记连接」。"
+                vaultError = !ok
+                if (!ok) message = "无法读取保存的连接。可在设置中重试，本地图书仍可阅读。"
+                else for (value in saved) {
+                    val source = LibraryProvider("remote-${++remoteNumber}", value.Address, value)
+                    model.providers = model.providers + source
+                    restore(source)
                 }
-                done()
             }
         })
     }
 
-    private fun forget() {
-        storeLogin(null)
-        apiKey = ""
-        password = ""
-        remember = false
+    private fun store(items: List<SavedConnection>, done: (Boolean) -> Unit) {
+        val vault = checkNotNull(storage)
+        val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
+        storageBusy = true
+        saving = true
+        vault.Save(items, { dispatcher.Post(it) }, { ok ->
+            if (IsMounted && storage === vault) {
+                storageBusy = false
+                saving = false
+                done(ok)
+            }
+        })
+    }
+
+    private fun attach(source: LibraryProvider, connection: Session) {
+        connection.Attach(libraryStorage())
+        source.attach(connection, readingSettings.Store)
+    }
+
+    // A restored provider has its own request and error state. It never
+    // changes the user's current selection or blocks local file operations.
+    private fun restore(source: LibraryProvider) {
+        val saved = source.saved ?: return
+        val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
+        source.loading = true
+        source.error = ""
+        fun failed(reason: String) {
+            source.restoring?.Dispose()
+            source.restoring = null
+            source.loading = false
+            source.error = reason
+        }
+        fun restored(connection: Session) {
+            source.restoring?.Dispose()
+            source.restoring = null
+            if (!IsMounted || source !in model.providers) { connection.Dispose(); return }
+            try {
+                attach(source, connection)
+                reload(source)
+            } catch (ex: Exception) {
+                connection.Dispose()
+                failed(Session.Explain(ex))
+            }
+        }
+        try {
+            if (!saved.IsAccount) restored(Session(saved.Address, saved.Credential, false) { dispatcher.Post(it) })
+            else {
+                val attempt = SignIn(saved.Address) { dispatcher.Post(it) }
+                source.restoring = attempt
+                attempt.Restore(saved.Credential, { connection, _ -> restored(connection) }, { failed(it) })
+            }
+        } catch (ex: Exception) { failed(Session.Explain(ex)) }
     }
 
     private fun endLogin() {
@@ -237,57 +288,83 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     }
 
     fun close() {
-        model.covers.clear()
+        notesRequest++
         reader?.stopVoice()
         endLogin()
-        previous?.Dispose()
-        previous = null
-        previousShelf = emptyArray<Book>()
-        session?.Dispose()
-        session = null
+        candidate?.Dispose()
+        candidate = null
+        foreground = null
+        for (source in model.providers) source.close()
+        model.providers = emptyList()
+        model.notes = emptyList()
+        editing = null
     }
 
-    private fun cancel() {
+    internal fun cancel() {
         message = ""
         endLogin()
-        session?.Cancel()
+        candidate?.Dispose()
+        candidate = null
+        foreground?.Cancel()
+        foreground = null
         busy = ""
     }
 
-    private fun fail(reason: String, restoring: Boolean = false) {
-        endLogin()
-        busy = ""
-        if (reason == AccountLibrary.Expired || reason == WebLibrary.KeyRejected) {
-            if (screen == "shelf") disconnect() else if (restoring) forget()
-        }
+    private fun fail(reason: String) {
+        cancel()
         message = reason
     }
 
-    private fun enter(connection: Session, credential: String, restoring: Boolean = false) {
-        connection.Attach(libraryStorage())
-        session = connection
-        busy = if (connection.IsLocal) "正在读取本地书架" else "正在同步书架"
-        connection.Shelf({ books ->
-            apiKey = ""
-            password = ""
-            exposed = false
-            val openShelf = {
-                busy = ""
-                shelf = books
-                screen = "shelf"
+    private fun finishLogin(connection: Session, credential: String, books: Array<Book>) {
+        val duplicate = model.providers.firstOrNull { it.remote && it.session?.Scope == connection.Scope }
+        val original = editing ?: duplicate
+        if (duplicate != null && duplicate !== original) {
+            fail("此书架已连接，请选择对应的书架。")
+            return
+        }
+        val saved = if (remember && canRemember && !vaultError) SavedConnection.Create(address, credential)
+            else if (editing == null) duplicate?.saved else null
+        val source = LibraryProvider(original?.key ?: "remote-${++remoteNumber}", address.trim(), saved)
+        source.books = books
+        fun install(ok: Boolean) {
+            if (!ok && original?.saved != null) {
+                fail("未能更新已保存的连接，原有书架已保留。")
+                return
             }
-            // Do not rewrite the vault on every cold start. A transient network
-            // error before this point leaves the last working login intact.
-            if (connection.IsSample || connection.IsLocal || restoring) openShelf()
-            else storeLogin(if (remember) credential else null, openShelf)
-        }, { fail(it, restoring) })
+            if (!ok) source.saved = null
+            candidate = null
+            attach(source, connection)
+            original?.close()
+            model.providers = if (original == null) model.providers + source
+                else model.providers.map { if (it === original) source else it }
+            connection.Notes?.Shelf(books)
+            dismissSheet()
+            select(source)
+            if (!ok) message = "登录未保存，重启后需重新登录。"
+        }
+        if (saved == null && original?.saved == null) install(true)
+        else {
+            val records = model.providers.filter { it !== original }.mapNotNull { it.saved }.toMutableList()
+            if (saved != null) records.add(saved)
+            store(records) { install(it) }
+        }
     }
 
-    private fun signedIn(connection: Session, ticket: String, restoring: Boolean = false) {
-        username = login?.Account ?: username
+    private fun enter(connection: Session, credential: String) {
+        candidate = connection
+        busy = "正在同步书架"
+        connection.Shelf({ books ->
+            if (candidate === connection && IsMounted) {
+                try { finishLogin(connection, credential, books) }
+                catch (ex: Exception) { fail(Session.Explain(ex)) }
+            }
+        }, { if (candidate === connection) fail(it) })
+    }
+
+    private fun signedIn(connection: Session, ticket: String) {
         endLogin()
         password = ""
-        enter(connection, "jwt:$ticket", restoring)
+        enter(connection, "jwt:$ticket")
     }
 
     private fun submit(attempt: SignIn, proof: String) {
@@ -297,29 +374,21 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         attempt.Submit(username, password, proof, { client, ticket -> signedIn(client, ticket) }, { fail(it) })
     }
 
-    private fun connect(sample: Boolean, saved: SavedConnection? = null) {
+    private fun connect() {
         if (storageBusy || busy.isNotEmpty()) return
-        if (!sample && webMode && saved == null) {
-            openWebsite()
-            return
-        }
+        if (webMode) { openWebsite(); return }
         message = ""
-        close()
+        endLogin()
         exposed = false
         val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
         try {
-            if (sample || !account) {
-                val key = saved?.Credential ?: apiKey.trim()
-                enter(Session(address, key, sample) { task -> dispatcher.Post(task) }, key, saved != null)
+            if (!account) {
+                val key = apiKey.trim()
+                enter(Session(address, key, false) { dispatcher.Post(it) }, key)
                 return
             }
-            val attempt = SignIn(address) { task -> dispatcher.Post(task) }
+            val attempt = SignIn(address) { dispatcher.Post(it) }
             login = attempt
-            if (saved != null) {
-                busy = "正在恢复登录"
-                attempt.Restore(saved.Credential, { client, ticket -> signedIn(client, ticket, true) }, { fail(it, true) })
-                return
-            }
             if (!fieldsReady) {
                 // Resolve the login flow before asking for a password. Sites with
                 // Cap own the complete challenge, form and server verification.
@@ -373,7 +442,6 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     private fun openWebsite() {
         if (siteView != null) return
         cancel()
-        close()
         account = true
         webMode = true
         fieldsReady = false
@@ -503,7 +571,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                 address = it
                 message = ""
             }.id("address").expanded().disabled { waiting }.accessibilityLabel("服务器地址")
-                .onSubmit { if (webMode || account && !fieldsReady) connect(false) else if (account) userField.Current?.Focus() else keyField.Current?.Focus() }
+                .onSubmit { if (webMode || account && !fieldsReady) connect() else if (account) userField.Current?.Focus() else keyField.Current?.Focus() }
         }.classes("field").css("margin-top:3px")
         if (webMode) {
             HStack(10) {
@@ -546,7 +614,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                 message = ""
             }.apply { InputType = if (exposed) "text" else "password"; IsSensitive = true }
                 .expanded().key(label).id("secret").ref(keyField).accessibilityLabel(label)
-                .disabled { waiting }.onSubmit { connect(false) }
+                .disabled { waiting }.onSubmit { connect() }
             symbol(if (exposed) "eye-off" else "eye", if (exposed) "隐藏$label" else "显示$label") {
                 exposed = !exposed
             }.id("reveal").pressed(exposed).disabled { waiting }
@@ -574,29 +642,150 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         return store
     }
 
-    private fun localShelf() {
-        if (busy.isNotEmpty() || storageBusy || session?.IsLocal == true) return
-        val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
-        endLogin()
-        message = ""
-        password = ""
-        apiKey = ""
-        if (screen == "shelf") {
-            previous = session
-            previousShelf = shelf
-        } else close()
-        model.choose(0)
-        if (model.overlay) model.sidebar = false
-        val local = Session.Local(libraryStorage()) { dispatcher.Post(it) }
-        session = local
-        shelf = emptyArray<Book>()
-        screen = "shelf"
-        enter(local, "")
+    private fun reload(source: LibraryProvider) {
+        val connection = source.session ?: return
+        source.loading = true
+        source.error = ""
+        connection.Shelf({ books ->
+            if (IsMounted && source.session === connection) {
+                source.books = books
+                source.loading = false
+                if (model.category == 4) loadNotes()
+            }
+        }, { reason ->
+            if (source.session === connection) {
+                source.loading = false
+                source.error = reason
+            }
+        })
     }
 
-    private fun importBook() {
-        val local = session ?: return
-        if (!local.IsLocal || busy.isNotEmpty()) return
+    internal fun retry(source: LibraryProvider) {
+        if (source.loading || busy.isNotEmpty()) return
+        if (source.session == null && source.local) {
+            val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
+            try { attach(source, Session.Local(libraryStorage()) { dispatcher.Post(it) }) }
+            catch (_: Exception) { source.error = "无法打开本地书架，请检查存储空间。"; return }
+        }
+        if (source.session != null) reload(source) else restore(source)
+    }
+
+    internal fun select(source: LibraryProvider?, group: Int = 0) {
+        if (busy.isNotEmpty()) return
+        message = ""
+        notesRequest++
+        model.notes = emptyList()
+        model.selected = source
+        model.choose(group)
+        if (group == 4) loadNotes()
+    }
+
+    private fun loadNotes() {
+        val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
+        val serial = ++notesRequest
+        val requests = model.sources().mapNotNull { source ->
+            source.session?.Notes?.Local?.let { ShelfNotebooks(source, source.books, it) }
+        }
+        model.readingNotes = true
+        backgroundTask {
+            val results = mutableListOf<ShelfEntry>()
+            var failed = false
+            for (request in requests) {
+                for (book in request.books) {
+                    if (serial != notesRequest) return@backgroundTask
+                    try {
+                        for (item in request.store.Read(book.Id).Items) {
+                            if (!item.Deleted) results.add(ShelfEntry(request.source, book, item))
+                        }
+                    } catch (_: Exception) { failed = true }
+                }
+            }
+            dispatcher.Post {
+                if (IsMounted && serial == notesRequest && model.category == 4) {
+                    model.notes = results.toList()
+                    model.readingNotes = false
+                    if (failed) message = "部分笔记未能读取，请稍后刷新。"
+                }
+            }
+        }
+    }
+
+    internal fun showPanel(name: String, source: LibraryProvider? = null) {
+        if (busy.isNotEmpty() || updateVisible) return
+        presentingSheet = screen == "shelf" && viewport.width < 600
+        if (model.overlay) model.sidebar = false
+        Root?.FocusManager?.ClearFocus()
+        message = ""
+        editing = source
+        confirmRemoval = false
+        libraryName = source?.alias.orEmpty()
+        if (name == "connect") {
+            address = source?.address.orEmpty()
+            username = ""
+            apiKey = ""
+            password = ""
+            val saved = source?.saved
+            account = if (saved == null) source?.session?.IsAccount != false else saved.IsAccount
+            webMode = false
+            remember = saved != null
+            fieldsReady = false
+            embedded = false
+            help = false
+            exposed = false
+        }
+        screen = name
+        formScroll.JumpTo(0.0, 0.0)
+    }
+
+    private fun dismissSheet() {
+        if (saving) return
+        cancel()
+        editing = null
+        confirmRemoval = false
+        address = ""
+        username = ""
+        apiKey = ""
+        password = ""
+        remember = false
+        fieldsReady = false
+        help = false
+        exposed = false
+        screen = "shelf"
+        Root?.FocusManager?.ClearFocus()
+    }
+
+    private fun sample() {
+        if (storageBusy || busy.isNotEmpty()) return
+        val dispatcher = checkNotNull(Root?.Host?.Dispatcher)
+        val existing = model.providers.firstOrNull { it.sample }
+        val source = existing ?: LibraryProvider("sample")
+        if (existing == null) {
+            attach(source, Session("", "", true) { dispatcher.Post(it) })
+            model.providers = model.providers + source
+            reload(source)
+        }
+        dismissSheet()
+        select(source)
+    }
+
+    private fun disconnect(source: LibraryProvider) {
+        if (storageBusy || !source.remote) return
+        fun remove() {
+            source.close()
+            model.providers = model.providers.filter { it !== source }
+            dismissSheet()
+            select(model.local)
+        }
+        if (source.saved == null) remove()
+        else store(model.providers.filter { it !== source }.mapNotNull { it.saved }) { ok ->
+            if (ok) remove() else message = "无法移除已保存的连接，请重试。"
+        }
+    }
+
+    internal fun importBook() {
+        if (busy.isNotEmpty() || model.local.loading) return
+        if (screen == "add") dismissSheet()
+        val local = model.local.session ?: return
         val files = Root?.Platform?.Files ?: return
         val options = FilePickerOptions()
         options.Title = "导入图书"
@@ -607,6 +796,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
             type.AppleUniformTypeIdentifiers.Add(uti)
         options.FileTypes.Add(type)
         message = ""
+        foreground = local
         busy = "正在导入图书"
         try {
             // Present the platform picker on the UI thread, read its stream on a worker.
@@ -620,52 +810,31 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                 }
             }, { added ->
                 busy = ""
+                foreground = null
                 if (added != null) {
-                    model.reset()
-                    model.choose(0)
+                    val shelf = model.local.books
+                    select(if (model.selected == null) null else model.local)
                     val duplicate = shelf.any { it.Id == added.Id }
                     if (duplicate) message = "《${added.Name}》已在本地书架。"
-                    else shelf = (listOf(added) + shelf.toList()).toTypedArray()
+                    else model.local.books = (listOf(added) + shelf.toList()).toTypedArray()
                 }
             }, { fail(it) })
         } catch (_: Exception) { fail("无法打开系统文件选择器。") }
     }
 
-    private fun removeLocal(book: Book) {
-        if (busy.isNotEmpty()) return
-        val local = session ?: return
-        if (!local.IsLocal) return
+    internal fun removeLocal(book: Book) {
+        if (busy.isNotEmpty() || model.local.loading || model.selected !== model.local) return
+        val local = model.local.session ?: return
+        foreground = local
         busy = "正在移除图书"
         local.RemoveLocal(book.Id, {
             busy = ""
-            shelf = shelf.filter { it.Id != book.Id }.toTypedArray()
+            foreground = null
+            model.local.books = model.local.books.filter { it.Id != book.Id }.toTypedArray()
+            model.local.rememberEnd(book, false)
             model.removing = 0
-            if (shelf.isEmpty()) model.managing = false
+            if (model.local.books.isEmpty()) model.managing = false
         }, { fail("移除未完成，请刷新本地书架。") })
-    }
-
-    private fun disconnect() {
-        message = ""
-        if (session?.IsLocal == true) {
-            session?.Dispose()
-            session = previous
-            previous = null
-            shelf = previousShelf
-            previousShelf = emptyArray<Book>()
-            model.reset()
-            model.choose(0)
-            busy = ""
-            if (model.overlay) model.sidebar = false
-            if (session != null) return
-        } else if (session?.IsSample == false) forget()
-        close()
-        username = ""
-        fieldsReady = false
-        embedded = false
-        busy = ""
-        model.choose(0)
-        shelf = emptyArray<Book>()
-        screen = "connect"
     }
 
     private fun revealLoginField() {
@@ -689,121 +858,202 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
 
     private fun UiScope.connectForm() {
         val waiting = storageBusy || busy.isNotEmpty()
-        val compact = viewport.compact
-        // The touch header and first step need about 550 points with normal
-        // spacing. Give space back to the form before reducing any hit areas.
-        val short = compact && viewport.height < 560
-        val sectionGap = if (short) 8 else 18
-        val formPadding = when {
-            short -> "padding:8px 20px 10px"
-            compact -> "padding:20px 20px 28px"
-            else -> "padding:18px 36px 48px"
-        }
+        val cap = verification
+        if (cap != null) { verify(cap); return }
+        credentials(waiting, 4)
         HStack {
+            val text = if (account) "记住登录状态" else "记住 API Key"
+            if (canRemember && !vaultError) Button(action = { remember = !remember }) {
+                HStack(8) {
+                    VStack { if (remember) Icon("check").size(12) }
+                        .classes(if (remember) "check checked" else "check")
+                    Text(text).fontSize(13)
+                }
+            }.classes("link").id("remember").disabled { waiting }
+                .accessibilityLabel(text).configureElement {
+                    it.Role = Role.CheckBox
+                    it.Attributes["aria-checked"] = if (remember) "true" else "false"
+                }
+            else Text("此设备暂时无法保存登录状态。").classes("hint")
+            Spacer()
+        }.fixed().css("margin-top:10px")
+        if (remember && OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
+            Text("凭据保存在当前用户的本地文件中，未加密。").classes("hint").fixed()
+        if (message.isNotEmpty()) HStack(8) {
+            Icon("circle-alert").size(15)
+            Text(message).expanded().id("error")
+        }.classes("notice").padding(10).cornerRadius(7).css("margin-top:8px").fixed()
+            .configureElement { it.Role = Role.Alert }
+        Button(action = { if (waiting) cancel() else connect() }) {
+            HStack(8) {
+                Text(if (waiting && !storageBusy) "$busy，点击取消" else actionLabel)
+                Icon(if (storageBusy) "clock" else if (waiting) "x" else "arrow-right").size(15)
+            }
+        }.classes("primary").id("connect").fillWidth().disabled { storageBusy }.css("margin-top:12px")
+    }
+
+    private fun UiScope.option(id: String, icon: String, name: String, detail: String, action: () -> Unit) {
+        Button(action = action) {
+            HStack(12) {
+                VStack { Icon(icon).size(19) }.size(38).classes("plate")
+                VStack(3) {
+                    Text(name).bold().single()
+                    Text(detail).classes("hint").single()
+                }.expanded().css("min-width:0")
+                Icon("chevron-right").classes("muted").size(16)
+            }.fillWidth()
+        }.classes("libraryOption").fillWidth().id(id).accessibilityLabel(name).disabled { storageBusy }
+    }
+
+    private fun UiScope.preferences() {
+        HStack {
+            Text("外观").classes("label")
+            Spacer()
+            appearancePicker(appearance)
+        }.fixed().fillWidth().padding(vertical=8)
+        option("sample", "book-open", "体验示例", "试读内置图书，不加入个人书架") { sample() }
+        if (vaultError) {
+            Text("保存的连接暂时不可用，重试前仍可使用本地书架。").classes("note").fixed()
+            Button("重新读取连接") { message = ""; loadConnections() }.classes("outline").fillWidth().id("retry-vault")
+                .disabled { storageBusy }
+            Button(if (confirmRemoval) "确认清除所有已保存的连接" else "清除无法读取的连接") {
+                if (!confirmRemoval) confirmRemoval = true
+                else store(emptyList()) { ok ->
+                    if (ok) { vaultError = false; message = "" } else message = "无法清除连接，请稍后重试。"
+                    confirmRemoval = false
+                }
+            }.classes("link").id("forget").disabled { storageBusy }
+        }
+        updates?.entry(this)
+    }
+
+    private fun UiScope.manage(source: LibraryProvider) {
+        Text(source.session?.Label ?: source.title).classes("heading").single()
+        Text(source.address).classes("note").fixed()
+        Text(if (source.saved == null) "仅在本次打开应用期间连接" else "下次启动时自动连接")
+            .classes("hint").fixed().css("margin-top:6px;margin-bottom:10px")
+        if (confirmRemoval) {
+            Text("断开后将移除这份连接信息。本地笔记和服务器上的图书会保留。").classes("note").fixed()
+        } else {
+            if (source.session != null) {
+                Text("书架名称").classes("label").css("margin:6px 0")
+                HStack(8) {
+                    HStack {
+                        TextField("留空使用默认名称", libraryName) { libraryName = it; message = "" }
+                            .id("library-name").expanded().accessibilityLabel("书架名称")
+                    }.classes("field").expanded().css("min-width:0")
+                    Button("保存") {
+                        if (libraryName.trim().length > 40) message = "书架名称最长 40 个字符。"
+                        else if (source.rename(libraryName)) dismissSheet()
+                        else message = "无法保存书架名称。"
+                    }.classes("outline").id("rename-library")
+                }.fixed().fillWidth().css("margin-bottom:8px")
+            }
+            option("reauth", "refresh-cw", "重新登录", "更新这个书架的连接信息") { showPanel("connect", source) }
+        }
+        Button(if (confirmRemoval) "确认断开" else "断开连接") {
+            if (confirmRemoval) disconnect(source) else confirmRemoval = true
+        }.classes("outline").id("leave").fillWidth().css("margin-top:10px").disabled { storageBusy }
+    }
+
+    private fun UiScope.sheet() {
+        val mobile = viewport.width < 600
+        val tight = viewport.height < 460
+        val head = when (screen) {
+            "add" -> "添加书架"
+            "settings" -> "设置"
+            "manage" -> "管理书架"
+            else -> if (editing == null) "连接 Legado Web" else "重新登录"
+        }
+        val height = when (screen) {
+            "connect" -> when {
+                verification != null -> 540
+                webMode -> 365
+                account && fieldsReady -> 500
+                account -> 330
+                else -> if (help) 430 else 370
+            } + (if (viewport.compact) 78 else 0) + (if (message.isNotEmpty()) 64 else 0)
+            "settings" -> (if (vaultError) 435 else if (updates == null) 217 else 268)
+            "manage" -> if (!confirmRemoval && editing?.session != null) 407 else 315
+            else -> 227
+        }
+        val inset = if (mobile) 18 else 24
+        val bottom = if (mobile) viewport.bottomInset else 0
+        VStack {
+            Button("") { if (mobile && !saving) librarySheet.Dismiss() else dismissSheet() }
+                .id("dismiss-library-sheet").ref(librarySheet.Scrim).accessibilityLabel("关闭")
+                .css("position:absolute;left:0;top:0;width:100%;height:100%;background-color:#00000050;border-radius:0")
             VStack {
-                HStack {
-                    brand()
-                    Spacer()
-                    appearancePicker(appearance)
-                }.fixed().css(if (compact) "padding:12px 16px 0" else "padding:22px 28px 0")
+                VStack {
+                    if (mobile && !tight) VStack {}.width(36).height(4).classes("rule").fixed()
+                        .css("border-radius:2px;align-self:center;margin-top:9px")
+                    HStack {
+                        Text(head).classes("heading").single().expanded().id("sheet-title")
+                        symbol("x", "关闭") { dismissSheet() }.id("close-library-sheet").disabled { saving }
+                    }.fillWidth().fixed().height(if (tight) 48 else 60).padding(horizontal=inset)
+                }.fixed().fillWidth().ref(librarySheet.DragHandle).id("sheet-header")
                 ScrollView(formScroll) {
                     VStack {
-                        if (!viewport.splitLogin && viewport.height >= 720) {
-                            VStack {
-                                Image(artwork).fillWidth().fillHeight().css("object-fit:cover")
-                                    .opacity(if (appearance.dark) 0.67 else 1.0).configureElement { it.Role = Role.Presentation }
-                            }.key("login-cover").fixed().fillWidth().height((viewport.height - 610).coerceIn(110, 166))
-                                .css("max-width:400px;border-radius:14px;overflow:hidden;background-color:#101010;margin-bottom:22px")
-                        }
-                        VStack {
-                            val cap = verification
-                            if (cap != null) verify(cap)
-                            else {
-                                Text(if (webMode) "使用网页登录" else if (account) "登录 Legado Web" else "连接书架").classes("h1").configureElement { it.Role = Role.Heading }
-                                Text(if (account) "同步书架、阅读进度，查看段评与章评。" else "使用开放接口同步书架与进度，查看书源评论。")
-                                    .classes("note").css("margin-top:5px")
-                                credentials(waiting, sectionGap)
-                                HStack {
-                                    val rememberText = if (account) "记住登录状态" else "记住 API Key"
-                                    if (canRemember) Button(action = { remember = !remember }) {
-                                        HStack(8) {
-                                            VStack {
-                                                if (remember) Icon("check").size(12)
-                                            }.classes(if (remember) "check checked" else "check")
-                                            Text(rememberText).fontSize(13)
-                                        }
-                                    }.classes("link").id("remember").disabled { waiting }
-                                        .accessibilityLabel(rememberText).configureElement {
-                                            it.Role = Role.CheckBox
-                                            it.Attributes["aria-checked"] = if (remember) "true" else "false"
-                                        }
-                                    else Text("此设备无法保存登录状态。").classes("hint")
-                                    Spacer()
-                                    if (stored && !waiting) Button("忘记连接") {
-                                        message = ""
-                                        forget()
-                                    }.classes("link").id("forget")
-                                }.css("margin-top:10px")
-                                if (remember && OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
-                                    Text("凭据保存在当前用户的本地文件中，未加密。").classes("hint").fixed()
-                                if (message.isNotEmpty()) HStack(8) {
-                                    Icon("circle-alert").size(15)
-                                    Text(message).expanded().id("error")
-                                }.classes("notice").padding(10).cornerRadius(7).css("margin-top:8px")
-                                    .configureElement { it.Role = Role.Alert }
-                                Button(action = { if (waiting) cancel() else connect(false) }) {
-                                    HStack(8) {
-                                        Text(if (waiting && !storageBusy) "$busy，点击取消" else actionLabel)
-                                        Icon(if (storageBusy) "clock" else if (waiting) "x" else "arrow-right").size(15)
-                                    }
-                                }.classes("primary").id("connect").fillWidth().disabled { storageBusy }.css("margin-top:${sectionGap}px")
-                                HStack(8) {
-                                    Button(action = { localShelf() }) {
-                                        HStack(7) { Icon("library").size(15); Text("本地书架") }
-                                    }.classes("outline").expanded().id("local").disabled { waiting }
-                                    Button(action = { connect(true) }) {
-                                        HStack(7) { Icon("book-open").size(15); Text("试读书架") }
-                                    }.classes("outline").expanded().id("sample").disabled { waiting }
-                                }.fillWidth().fixed().css("margin-top:10px")
-                                updates?.entry(this)
+                        when (screen) {
+                            "connect" -> connectForm()
+                            "settings" -> preferences()
+                            "manage" -> manage(checkNotNull(editing))
+                            else -> {
+                                option("provider-legado", "server", "Legado Web", "通过账号、网页或 API Key 连接") { showPanel("connect") }
+                                option("provider-local", "file-plus", "导入本地图书", "TXT、EPUB、Markdown") { importBook() }
                             }
-                        }.key("login-fields").fixed().fillWidth().css(if (compact) "max-width:400px" else "max-width:344px")
-                    }.fixed().fillWidth().css("align-items:center;justify-content:center;min-height:100%")
-                        .css(formPadding)
-                }.expanded().css("min-height:0").id("login-scroll")
+                        }
+                        if (screen != "connect" && message.isNotEmpty()) Text(message).classes("note").fixed()
+                    }.fixed().fillWidth().css("padding:0 ${inset}px 18px")
+                }.key(screen).expanded().fillWidth().id("login-scroll").css("min-height:0;overscroll-behavior:contain")
                     .configureElement { it.OnFocusIn = { revealLoginField() } }
-            }.expanded().fillHeight().css("min-width:0")
-            if (viewport.splitLogin) VStack {
-                VStack {
-                    Image(artwork).fillWidth().fillHeight().css("object-fit:cover")
-                        .opacity(if (appearance.dark) 0.67 else 1.0).configureElement { it.Role = Role.Presentation }
-                }.fillWidth().fillHeight().css("border-radius:13px;overflow:hidden;background-color:#101010")
-            }.fillHeight().fixed().css("width:50%;padding:12px 12px 12px 0")
-        }.screen(appearance, viewport)
+            }.fixed().classes("settingsPanel").id("library-sheet").ref(librarySheet.Panel)
+                .width(if (mobile) viewport.width else 448)
+                .height((viewport.height - 12).coerceIn(1, height) + bottom)
+                .css(if (mobile) "border-radius:20px 20px 0 0;overflow:clip;padding-bottom:${bottom}px" else "overflow:clip")
+                .configureElement { it.Role = Role.Dialog; it.AriaLabel = head; it.Attributes["aria-modal"] = "true" }
+        }.screen(appearance, viewport).key("library-sheet-layer")
+            .css("position:fixed;left:0;top:0;align-items:center;z-index:12;overflow:clip;background-color:transparent")
+            .css(if (mobile) "padding-bottom:0;justify-content:flex-end" else "justify-content:center")
     }
 
-    private fun refresh() {
+    internal fun refresh() {
         if (busy.isNotEmpty()) return
-        busy = "正在刷新书架"
         message = ""
-        session?.Shelf({ shelf = it; busy = "" }, { fail(it) })
+        for (source in model.sources()) retry(source)
+        if (model.category == 4) loadNotes()
     }
 
-    private fun open(book: Book) {
-        if (busy.isNotEmpty()) return
-        val connection = session ?: return
+    internal fun open(entry: ShelfEntry) {
+        val provider = entry.provider
+        if (busy.isNotEmpty() || provider !in model.providers) return
+        val connection = provider.session ?: return
+        val book = entry.book
+        if (model.overlay) model.sidebar = false
+        Root?.FocusManager?.ClearFocus()
         message = ""
         busy = "正在打开《${book.Name}》"
+        foreground = connection
         connection.Open(book.Id, { detail, page ->
+            foreground = null
             busy = ""
-            // Keep the mounted instance for native requests, independent of focus.
-            reader = Reading(appearance, viewport, connection, detail, page, readingSettings) { updated ->
-                shelf = shelf.map { if (it.Id == updated.Id) updated else it }.toTypedArray()
+            reader = Reading(appearance, viewport, connection, detail, page, readingSettings, entry.mark) { updated ->
+                if (reader?.atEnd == true) provider.rememberEnd(updated, true)
+                provider.books = provider.books.map { if (it.Id == updated.Id) updated else it }.toTypedArray()
                 reader = null
                 screen = "shelf"
+                if (model.category == 4) loadNotes()
             }
             screen = "reading"
-        }, { fail(it) })
+        }, { reason ->
+            foreground = null
+            busy = ""
+            if (reason == AccountLibrary.Expired || reason == WebLibrary.KeyRejected) {
+                select(provider)
+                provider.error = reason
+            }
+            else message = reason
+        }, entry.mark?.Value?.ChapterIndex)
     }
 
     private fun menus() {
@@ -815,9 +1065,8 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         if (screen == "connect") {
             root.installMenus(appearance, "AwALegado", {}) {
                 group("书架") {
-                    item("本地书架", enabled = !storageBusy && busy.isEmpty()) { localShelf() }
-                    item(actionLabel, enabled = !storageBusy && busy.isEmpty()) { connect(false) }
-                    item("打开试读书架", enabled = !storageBusy && busy.isEmpty()) { connect(true) }
+                    item(actionLabel, enabled = !storageBusy && busy.isEmpty()) { connect() }
+                    item("取消", enabled = !storageBusy) { dismissSheet() }
                 }
             }
         } else if (screen == "website") {
@@ -837,16 +1086,15 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                 group("书架") {
                     item("搜索图书", "Meta+F") { model.focus() }
                     item("刷新书架", "Meta+R", busy.isEmpty()) { refresh() }
-                    if (session?.IsLocal == true) {
-                        item("导入图书…", "Meta+O", busy.isEmpty()) { importBook() }
-                        item("返回") { disconnect() }
-                    } else {
-                        item("本地书架") { localShelf() }
-                        item(if (session?.IsSample == true) "连接服务器…" else "断开连接") { disconnect() }
-                    }
+                    item("导入图书…", "Meta+O", busy.isEmpty()) { importBook() }
+                    item("添加书架…", enabled = busy.isEmpty()) { showPanel("add") }
+                    item("全部图书") { select(null) }
+                    item("本地书架") { select(model.local) }
+                    item("书签与笔记") { select(null, 4) }
+                    item("设置…") { showPanel("settings") }
                 }
             }
-        }
+        } else if (screen != "reading") root.installMenus(appearance, "AwALegado", {}, {})
     }
 
     override fun body() = ui {
@@ -862,10 +1110,9 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
         else if (screen == "reading") node(checkNotNull(reader))
         else VStack {
             VStack {
-                if (screen == "connect") connectForm()
-                else library(appearance, model, checkNotNull(session), shelf, busy, message,
-                    { refresh() }, { cancel() }, { disconnect() }, { open(it) }, { localShelf() }, { importBook() }, { removeLocal(it) })
-            }.fillWidth().fillHeight().covered(updateVisible, keepVisible = true)
+                library(appearance, model, this@Home, busy, if (screen == "shelf") message else "")
+            }.fillWidth().fillHeight().covered(updateVisible || screen != "shelf", keepVisible = true)
+            if (screen != "shelf" && !updateVisible) sheet()
             if (updateVisible) updates?.panel(this, appearance, viewport)
         }.fillWidth().fillHeight().css("overflow:clip")
     }

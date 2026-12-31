@@ -5,12 +5,25 @@ import AwAUI.Platform.PhysicalKey
 import AwAUI.UI.KeyEvent
 import AwAUI.UI.Role
 import Legado.Book
-import Legado.Session
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
 internal class ShelfModel(val viewport: Viewport) {
-    val covers = ThumbnailList(true)
+    val local = LibraryProvider("local")
+    var providers by state(listOf(local))
+    var selected by state<LibraryProvider?>(null)
+    var notes by state(emptyList<ShelfEntry>())
+    var readingNotes by state(false)
+    fun sources(): List<LibraryProvider> {
+        val source = selected
+        return if (source == null) providers.filter { !it.sample } else listOf(source)
+    }
+    fun label(source: LibraryProvider): String {
+        if (!source.remote) return source.title
+        val peers = providers.filter { it.remote && it.title == source.title }
+        if (peers.size <= 1) return source.title
+        return "${peers.indexOf(source) + 1} · ${source.title}"
+    }
     val bookList = ref()
     var updates: UpdateDialog? = null
     var query by state("")
@@ -30,9 +43,11 @@ internal class ShelfModel(val viewport: Viewport) {
         set(value) { if (overlay) drawer = value else pinned = value }
     val searchField = ref()
     val title get() = when (category) {
-        1 -> "正在阅读"
+        1 -> "最近阅读"
         2 -> "未读图书"
-        else -> "全部图书"
+        3 -> "已读完"
+        4 -> "书签与笔记"
+        else -> selected?.let { label(it) } ?: "全部图书"
     }
     fun reset() {
         managing = false
@@ -60,7 +75,6 @@ internal class ShelfModel(val viewport: Viewport) {
                 searchField.Current?.Blur()
             }
             page > 0 -> page = 0
-            category != 0 -> choose(0)
             else -> return false
         }
         return true
@@ -81,64 +95,21 @@ internal class ShelfModel(val viewport: Viewport) {
     }
 }
 
-private fun UiScope.navigation(m: ShelfModel, index: Int, icon: String, name: String, count: Int) {
-    val selected = m.category == index
-    Button(action = { m.choose(index) }) {
-        HStack(9) {
+private fun UiScope.navigation(home: Home, m: ShelfModel, index: Int, icon: String, name: String, count: Int) {
+    val demo = m.selected?.takeIf { it.sample }
+    val selected = (m.selected == null || demo != null) && m.category == index
+    Button(action = { home.select(demo, index) }) {
+        HStack(10) {
             Icon(icon).size(16)
-            Text(name)
-            Spacer()
-            Text("$count").classes("hint")
+            Text(name).expanded().single()
+            if (count > 0) Text("$count").classes("hint")
         }.fillWidth()
     }.classes(if (selected) "nav current" else "nav").id("library-$index")
-        .accessibilityLabel("$name，$count 本").pressed(selected)
+        .accessibilityLabel(name).pressed(selected)
 }
 
-private fun UiScope.libraryGroups(m: ShelfModel, sorted: Array<Book>, open: (Book) -> Unit) {
-    val started = sorted.filter { it.Started && it.IsText }
-    Text("资料库").classes("sidebarLabel").css("margin-top:19px;margin-bottom:7px").fixed()
-    VStack(3) {
-        navigation(m, 0, "library", "全部图书", sorted.size)
-        navigation(m, 1, "book-open", "正在阅读", started.size)
-        navigation(m, 2, "book", "未读图书", sorted.count { !it.Started })
-    }.fixed()
-    if (started.isNotEmpty()) {
-        Text("最近阅读").classes("sidebarLabel").css("margin-top:25px;margin-bottom:7px").fixed()
-        VStack(2) {
-            for (book in started.take(5)) {
-                Button(action = { if (m.overlay) m.sidebar = false; open(book) }) {
-                    HStack(9) {
-                        Icon("history").size(14)
-                        Text(book.Name).expanded().single()
-                    }.fillWidth()
-                }.classes("nav").accessibilityLabel(book.Name)
-            }
-        }.css(if (m.compact) "flex-shrink:0" else "flex:1;overflow-y:auto;min-height:0")
-    } else if (!m.compact) Spacer()
-}
-
-private fun UiScope.libraryAccount(m: ShelfModel, appearance: Appearance, connection: Session, logout: () -> Unit) {
-    m.updates?.entry(this)
-    HStack {
-        Text("外观").classes("secondary")
-        Spacer()
-        appearancePicker(appearance)
-    }.fixed().css("padding:13px 8px")
-    VStack(8) {
-        HStack(9) {
-            Icon(if (connection.IsSample || connection.IsLocal) "book-open" else "server").size(15)
-            Text(if (connection.IsSample) "试读模式" else connection.Label).single().expanded()
-        }.classes("secondary").padding(horizontal=5)
-        command(if (connection.IsSample) "plug" else "log-out",
-            if (connection.IsLocal) "退出本地书架" else if (connection.IsSample) "连接服务器" else "断开连接", logout)
-            .id("leave").classes("outline").height(if (m.compact) 48 else 32).fillWidth()
-    }.fixed().css("padding:16px 5px 17px;border-top:1px solid var(--line)")
-}
-
-private fun UiScope.librarySidebar(
-    m: ShelfModel, appearance: Appearance, connection: Session, sorted: Array<Book>,
-    logout: () -> Unit, open: (Book) -> Unit
-) {
+private fun UiScope.librarySidebar(home: Home, m: ShelfModel, books: List<ShelfEntry>) {
+    val demo = m.selected?.sample == true
     VStack {
         HStack {
             brand()
@@ -146,16 +117,44 @@ private fun UiScope.librarySidebar(
                 Spacer()
                 symbol("x", "关闭资料库") { m.sidebar = false }.id("close-library")
             }
-        }.height(55).padding(horizontal=9).fixed()
-        if (m.compact) {
-            ScrollView {
-                libraryGroups(m, sorted, open)
-                libraryAccount(m, appearance, connection, logout)
-            }.expanded().css("min-height:0")
-        } else {
-            libraryGroups(m, sorted, open)
-            libraryAccount(m, appearance, connection, logout)
-        }
+        }.height(57).padding(horizontal=9).fixed()
+        ScrollView {
+            VStack(3) {
+                Text(if (demo) "试读书架" else "资料库").classes("sidebarLabel").css("margin:17px 9px 7px")
+                navigation(home, m, 0, "library", "全部图书", books.size)
+                navigation(home, m, 1, "history", "最近阅读", books.count { it.book.Started || it.finished })
+                navigation(home, m, 2, "book", "未读图书", books.count { !it.book.Started && !it.finished })
+                navigation(home, m, 3, "circle-check", "已读完", books.count { it.finished })
+                navigation(home, m, 4, "bookmark", "书签与笔记", 0)
+                if (demo) command("arrow-left", "返回我的书架") { home.select(null) }.id("exit-sample")
+                    .classes("outline").fillWidth().css("margin-top:16px")
+                else {
+                    Text("书架").classes("sidebarLabel").css("margin:23px 9px 7px")
+                    for (source in m.providers) {
+                        if (source.sample) continue
+                        val title = m.label(source)
+                        val selected = source === m.selected
+                        HStack {
+                            Button(action = { home.select(source) }) {
+                                HStack(9) {
+                                    Icon(if (source.local) "hard-drive" else if (source.error.isNotBlank()) "circle-alert" else "server").size(16)
+                                    Text(title).expanded().single()
+                                    if (source.loading) Icon("clock").size(13)
+                                    else if (source.books.isNotEmpty()) Text(source.books.size.toString()).classes("hint")
+                                }.fillWidth()
+                            }.classes(if (selected) "nav current" else "nav").expanded().css("min-width:0")
+                                .id("source-${source.key}").pressed(selected).accessibilityLabel(title)
+                            if (source.remote) symbol("ellipsis", "管理$title") { home.showPanel("manage", source) }
+                                .id("manage-${source.key}")
+                        }.fixed().key(source.key).fillWidth()
+                    }
+                    command("plus", "添加书架") { home.showPanel("add") }.classes("nav sideAction").id("add-library")
+                }
+            }.fillWidth().fixed().css("padding-bottom:16px")
+        }.expanded().css("min-height:0")
+        VStack {
+            command("settings", "设置") { home.showPanel("settings") }.id("settings").classes("nav sideAction").fillWidth()
+        }.fillWidth().fixed().classes("sidebarFooter")
     }.css(if (m.overlay) "width:100%" else "width:${m.viewport.libraryWidth}px")
         .padding(horizontal=if (m.overlay) ((m.viewport.width - 510) / 2).coerceAtLeast(12) else 12)
         .classes(if (m.overlay) "sidebar panel" else "sidebar").id("library-sidebar")
@@ -166,47 +165,52 @@ private fun UiScope.librarySidebar(
 private fun UiScope.search(m: ShelfModel, separate: Boolean) {
     HStack(7) {
         Icon("search").size(if (m.compact) 18 else 14)
-        TextField("搜索书名或作者", m.query) { m.query = it; m.page = 0 }
-            .ref(m.searchField).expanded().id("search").accessibilityLabel("搜索书名或作者")
+        val placeholder = if (m.category == 4) "搜索摘录、笔记或书名" else "搜索书名或作者"
+        TextField(placeholder, m.query) { m.query = it; m.page = 0 }
+            .ref(m.searchField).expanded().id("search").accessibilityLabel(placeholder)
         if (m.query.isNotEmpty()) symbol("x", "清除搜索") { m.reset(); m.focus() }
             .size(if (m.compact) 44 else 28).id("clear")
     }.classes("field search").css("padding-right:3px")
         .css(if (separate) "margin:4px 16px 0" else if (m.viewport.width < 950) "width:175px" else "width:215px")
 }
 
-private fun UiScope.libraryToolbar(m: ShelfModel, connection: Session, reload: () -> Unit,
-                                   local: () -> Unit, importBook: () -> Unit) {
-    val separate = m.available < 530
-    HStack(if (m.compact) 4 else 9) {
+private fun UiScope.libraryToolbar(home: Home, m: ShelfModel, empty: Boolean) {
+    val separate = m.available < 590
+    val demo = m.selected?.sample == true
+    HStack(if (m.compact) 1 else 8) {
         symbol(if (m.overlay) "menu" else "panel-left", if (m.sidebar) "隐藏侧栏" else "显示侧栏") { m.sidebar = !m.sidebar }
             .id("toggle-sidebar").pressed(m.sidebar)
-        Text(if (connection.IsLocal && m.category == 0) "本地书架" else m.title).classes("titlebar").single()
-        Spacer()
-        if (connection.IsLocal) command("plus", "导入", importBook).id("import-book")
+        Text(if (demo && m.category == 0) "试读书架" else m.title).classes("titlebar").single().expanded().id("library-title")
+        if (!empty && !separate) search(m, false)
+        if (demo) symbol("arrow-left", "退出试读") { home.select(null) }.id("leave-sample")
         else {
-            symbol("library", "本地书架", local).id("local")
-            if (!connection.IsSample) symbol("refresh-cw", "刷新书架", reload).id("refresh")
+            if (!empty && m.category != 4) symbol("file-plus", "导入图书") { home.importBook() }.id("import-book")
+                .disabled { m.local.loading || m.local.session == null }
+            if (!empty || m.sources().any { it.remote }) symbol("refresh-cw", "刷新书架") { home.refresh() }.id("refresh")
+            if (empty) symbol("plus", "添加书架") { home.showPanel("add") }.id("add-shelf")
         }
-        if (!separate) search(m, false)
-        HStack(2) {
+        if (!empty && m.category != 4 && !m.managing) HStack(2) {
             Button(action = { m.listing = false }) { Icon("layout-grid").size(15) }
                 .segment(!m.listing).id("grid").accessibilityLabel("网格视图")
             Button(action = { m.listing = true }) { Icon("list").size(16) }
                 .segment(m.listing).id("list").accessibilityLabel("列表视图")
         }.classes("segments").accessibilityLabel("书架显示方式")
-    }.toolbar("书架工具").css(if (separate) "border:none;padding-right:16px" else "")
-    if (separate) search(m, true)
+    }.toolbar("书架工具").css(if (separate && !empty) "border:none;padding-right:12px" else "")
+    if (separate && !empty) search(m, true)
 }
 
-private fun UiScope.featured(book: Book, sample: Boolean, m: ShelfModel, open: (Book) -> Unit) {
+private fun UiScope.featured(entry: ShelfEntry, mixed: Boolean, m: ShelfModel, home: Home) {
+    val book = entry.book
+    val sample = entry.provider.sample
+    val source = if (mixed) m.label(entry.provider) else ""
     val compact = m.compact
     if (m.viewport.height < 460) {
         HStack(10) {
             VStack(4) {
                 Text(book.Name).classes("serif").fontSize(18).bold().single()
-                Text(book.DurChapterTitle.orEmpty().ifBlank { book.Author.orEmpty() }).single().classes("hint")
+                Text(source.ifBlank { book.DurChapterTitle.orEmpty().ifBlank { book.Author.orEmpty() } }).single().classes("hint")
             }.expanded().css("min-width:0")
-            Button(if (book.Started) "继续阅读" else "开始阅读") { open(book) }
+            Button(if (book.Started) "继续阅读" else "开始阅读") { home.open(entry) }
                 .classes("primary").id("continue").accessibilityLabel("阅读《${book.Name}》")
         }.classes("plate").padding(14).fixed().fillWidth()
         return
@@ -220,10 +224,11 @@ private fun UiScope.featured(book: Book, sample: Boolean, m: ShelfModel, open: (
             }.classes("hint")
             Text(book.Name).classes("serif").fontSize(if (compact) 22 else 24).bold().single().css("margin-top:6px")
             val subtitle = book.DurChapterTitle.orEmpty().ifBlank { "共 ${book.TotalChapterNum} 章" }
-            Text(if (compact && book.Started) subtitle else listOf(book.Author.orEmpty(), subtitle).filter { it.isNotBlank() }.joinToString("  ·  "))
+            Text(listOf(source, if (compact && (book.Started || mixed)) "" else book.Author.orEmpty(), subtitle)
+                .filter { it.isNotBlank() }.joinToString("  ·  "))
                 .classes("secondary").single().css("margin-top:4px")
             HStack(13) {
-                Button(action = { open(book) }) {
+                Button(action = { home.open(entry) }) {
                     HStack(7) { Text(if (book.Started) "继续阅读" else "开始阅读"); Icon("arrow-right").size(14) }
                 }.classes("primary").height(if (compact) 44 else 31).id("continue").accessibilityLabel("阅读《${book.Name}》")
                 if (book.Started && !compact) Text("已读 ${book.Percent}%").classes("hint")
@@ -232,50 +237,114 @@ private fun UiScope.featured(book: Book, sample: Boolean, m: ShelfModel, open: (
     }.height(if (compact) 160 else 166).fillWidth().css("background-color:var(--soft);overflow:hidden;border-radius:11px").fixed()
 }
 
-private fun UiScope.tile(book: Book, width: Int, compact: Boolean, covers: ThumbnailList, open: (Book) -> Unit) {
-    Button(action = { open(book) }) {
+private fun UiScope.tile(home: Home, m: ShelfModel, entry: ShelfEntry, width: Int, mixed: Boolean) {
+    val book = entry.book
+    val suffix = if (mixed) entry.key else book.Id.toString()
+    Button(action = { home.open(entry) }) {
         VStack {
-            jacket(book, covers, width)
+            jacket(book, entry.provider.covers, width, suffix = suffix)
             Text(book.Name).fontSize(14).css("font-weight:600;width:100%;margin-top:11px").single()
-            val meta = if (!book.IsText) "非文字书" else if (book.Started) "已读 ${book.Percent}%" else "共 ${book.TotalChapterNum} 章"
-            Text(if (compact) (if (book.Started) meta else book.Author.orEmpty().ifBlank { meta })
+            val meta = if (!book.IsText) "非文字书" else entry.progress
+            Text(if (m.compact) (if (book.Started || entry.finished) meta else book.Author.orEmpty().ifBlank { meta })
                 else listOf(book.Author.orEmpty(), meta).filter { it.isNotBlank() }.joinToString(" · "))
                 .single().classes("hint").css("width:100%;margin-top:3px")
+            if (mixed) Text(m.label(entry.provider)).classes("sourceBadge").single().fillWidth()
         }.width(width)
-    }.id("book-${book.Id}").key(book.Id).accessibilityLabel(book.Name).fillWidth().classes("tile")
-        .height(if (compact) width * 17 / 12 + 56 else 233)
+    }.id("book-$suffix").key(entry.key).accessibilityLabel(book.Name + "，" + m.label(entry.provider))
+        .fillWidth().classes("tile").height((if (m.compact) width * 17 / 12 + 56 else 233) + if (mixed) 21 else 0)
 }
 
-private fun UiScope.row(book: Book, compact: Boolean, covers: ThumbnailList, open: (Book) -> Unit) {
+private fun UiScope.row(home: Home, m: ShelfModel, entry: ShelfEntry, mixed: Boolean) {
+    val book = entry.book
+    val suffix = if (mixed) entry.key else book.Id.toString()
     val chapter = book.DurChapterTitle.orEmpty().ifBlank { "共 ${book.TotalChapterNum} 章" }
-    Button(action = { open(book) }) {
-        HStack(if (compact) 10 else 14) {
-            jacket(book, covers, if (compact) 42 else 26, true)
+    Button(action = { home.open(entry) }) {
+        HStack(if (m.compact) 10 else 14) {
+            jacket(book, entry.provider.covers, if (m.compact) 42 else 26, true, suffix)
             VStack(3) {
-                Text(book.Name).fontSize(if (compact) 16 else 14).bold().single()
+                Text(book.Name).fontSize(if (m.compact) 16 else 14).bold().single()
                 val author = book.Author.orEmpty().ifBlank { book.OriginName.orEmpty() }
-                if (compact) Text(listOf(author, chapter).filter { it.isNotBlank() }.joinToString(" · ")).classes("hint").single()
-                else if (author.isNotBlank()) Text(author).classes("hint").single()
+                val source = if (mixed) m.label(entry.provider) else ""
+                Text(listOf(source, author, if (m.compact && !mixed) chapter else "")
+                    .filter { it.isNotBlank() }.joinToString(" · ")).classes("hint").single()
             }.expanded().css("min-width:0")
-            if (!compact) Text(chapter).classes("secondary").single().expanded()
-            Text(if (!book.IsText) "非文字书" else if (book.Started) "${book.Percent}%" else "未读")
-                .width(56).classes("secondary").css("text-align:right")
+            if (!m.compact) Text(chapter).classes("secondary").single().expanded()
+            Text(when {
+                !book.IsText -> "非文字书"
+                entry.finished -> "已读完"
+                book.Started -> "${book.Percent}%"
+                else -> "未读"
+            }).width(56).classes("secondary").single().css("text-align:right")
             Icon("chevron-right").size(14).classes("muted")
         }.fillWidth()
-    }.classes("row").fillWidth().id("book-${book.Id}").key(book.Id).accessibilityLabel(book.Name)
+    }.classes("row").fillWidth().id("book-$suffix").key(entry.key).accessibilityLabel(book.Name + "，" + m.label(entry.provider))
 }
 
-internal fun UiScope.library(
-    appearance: Appearance, m: ShelfModel, connection: Session, books: Array<Book>, busy: String, error: String,
-    reload: () -> Unit, cancel: () -> Unit, logout: () -> Unit, open: (Book) -> Unit,
-    local: () -> Unit, importBook: () -> Unit, remove: (Book) -> Unit
-) {
+private fun UiScope.markRow(home: Home, m: ShelfModel, entry: ShelfEntry, index: Int) {
+    val mark = checkNotNull(entry.mark)
+    val value = mark.Value
+    Button(action = { home.open(entry) }) {
+        VStack(6) {
+            HStack(8) {
+                Icon(if (mark.Highlight) "highlighter" else "bookmark").size(15)
+                Text(entry.book.Name).single().bold().expanded()
+                Text(m.label(entry.provider)).classes("hint").single().css("max-width:40%")
+            }.fixed().fillWidth()
+            Text(value.ChapterName).classes("hint").single().fixed()
+            if (value.BookText.isNotBlank()) Text(value.BookText.take(160)).classes("excerpt").fillWidth().fixed()
+            if (value.Note.isNotBlank()) Text(value.Note.take(140)).classes("noteText").fillWidth().fixed()
+        }.fillWidth().fixed()
+    }.fillWidth().fixed().classes("markEntry").key(entry.key).id("library-note-$index")
+}
+
+private fun UiScope.welcome(home: Home, m: ShelfModel) {
+    val short = m.viewport.height < 540
+    VStack {
+        if (m.viewport.height >= 420) emptyArtwork(if (short) 134 else if (m.compact) 204 else 234)
+        Text("开始你的阅读").classes("emptyTitle").fixed().css(if (short) "margin-top:4px" else "margin-top:18px")
+        Text("导入本地图书，或连接在线书架").classes("note").fixed().css("margin-top:7px;text-align:center")
+        VStack(10) {
+            Button(action = { home.importBook() }) {
+                HStack(8) { Icon("plus").size(17); Text("导入图书") }
+            }.classes("primary emptyAction").id("import-first").fillWidth()
+                .disabled { m.local.loading || m.local.session == null }
+            Button(action = { home.showPanel("connect") }) {
+                HStack(8) { Icon("server").size(16); Text("连接 Legado Web") }
+            }.classes("outline emptyAction").id("connect-legado").fillWidth()
+        }.fixed().fillWidth().css("max-width:250px;margin-top:${if (short) 16 else 26}px")
+        Text("支持 TXT、EPUB 和 Markdown").classes("hint").fixed().css("margin-top:14px")
+    }.fixed().fillWidth().id("welcome").css("align-items:center;justify-content:center;min-height:100%;padding:16px 16px ${if (short) 16 else 52}px")
+}
+
+private fun UiScope.sourceNotice(home: Home, source: LibraryProvider) {
+    val auth = source.error == Legado.AccountLibrary.Expired || source.error == Legado.WebLibrary.KeyRejected
+    HStack(7) {
+        Icon("circle-alert").size(15)
+        Text(source.error).single().expanded().id("source-error")
+        if (auth) Button("重新登录") { home.showPanel("connect", source) }.classes("command")
+        else Button("重试") { home.retry(source) }.classes("command").id("retry-source")
+    }.fillWidth().fixed().padding(9).classes("notice").cornerRadius(9).css("margin-bottom:12px")
+}
+
+internal fun UiScope.library(appearance: Appearance, m: ShelfModel, home: Home, busy: String, error: String) {
     val query = m.query.trim()
-    val recent = Book.Order(books, false)
-    val list = (if (m.byName) Book.Order(books, true) else recent).filter {
-        val group = when (m.category) { 1 -> it.Started && it.IsText; 2 -> !it.Started; else -> true }
-        group && (query.isEmpty() || it.Name.contains(query, ignoreCase = true) || it.Author.orEmpty().contains(query, ignoreCase = true))
+    val selected = m.selected
+    val demo = selected?.sample == true
+    val all = mutableListOf<ShelfEntry>()
+    for (source in m.providers) if (source.sample == demo)
+        for (book in source.books) all.add(ShelfEntry(source, book))
+    val scope = if (selected == null) all else all.filter { it.provider === selected }
+    val mixed = selected == null && m.providers.count { !it.sample } > 1
+    val notes = m.category == 4
+    val filtered = if (notes) m.notes else scope.filter {
+        when (m.category) {
+            1 -> it.book.Started || it.finished
+            2 -> !it.book.Started && !it.finished
+            3 -> it.finished
+            else -> true
+        }
     }
+    val list = ordered(filtered.filter { it.matches(query) }, m.byName)
     val count = list.size
     val compact = m.compact
     val drawer = m.overlay && m.sidebar
@@ -292,84 +361,100 @@ internal fun UiScope.library(
     val last = ((count - 1) / limit).coerceAtLeast(0)
     val index = m.page.coerceIn(0, last)
     val visible = list.drop(index * limit).take(limit)
+    val empty = !demo && m.category == 0 && scope.isEmpty() && query.isEmpty()
+    val failed = if (selected == null) m.providers.filter { it.remote && it.error.isNotEmpty() } else emptyList()
+    val welcome = empty && selected?.remote != true && m.local.error.isEmpty() && !m.local.loading
     HStack {
-        if (!m.overlay && m.sidebar) librarySidebar(m, appearance, connection, recent, logout, open)
+        if (!m.overlay && m.sidebar) librarySidebar(home, m, all)
         VStack {
             VStack {
-                libraryToolbar(m, connection, reload, local, importBook)
+                libraryToolbar(home, m, empty)
+                if (failed.isNotEmpty()) HStack(7) {
+                    Icon("circle-alert").size(15)
+                    Text(if (failed.size > 1) "${failed.size} 个书架未能同步" else m.label(failed.first()) + " 未能同步")
+                        .single().expanded().id("library-warning")
+                    Button("查看") { home.select(failed.first()) }.classes("command").id("show-failed")
+                }.fixed().padding(horizontal=if (compact) 12 else 22).height(if (compact) 48 else 40).classes("notice")
                 if (busy.isNotEmpty() || error.isNotEmpty()) HStack(10) {
                     Icon(if (busy.isNotEmpty()) "clock" else "circle-alert").size(15)
                     Text(busy.ifEmpty { error }).single().expanded().id("notice")
-                    Button(if (busy.isNotEmpty()) "取消" else "关闭", cancel).classes("command")
+                    Button(if (busy.isNotEmpty()) "取消" else "关闭") { home.cancel() }.classes("command")
                 }.fixed().padding(horizontal=if (compact) 12 else 22).height(if (compact) 48 else 40).classes("notice")
                 ScrollView {
-                    VStack {
+                    if (welcome) welcome(home, m)
+                    else VStack {
+                        val problem = selected ?: m.local
+                        if (problem.error.isNotEmpty()) sourceNotice(home, problem)
                         if (query.isEmpty() && index == 0 && m.category == 0 && !m.managing) {
-                            val pick = recent.firstOrNull { it.IsText && it.Started } ?: recent.firstOrNull { it.IsText }
+                            val recent = if (m.byName) ordered(scope, false) else list
+                            val pick = recent.firstOrNull { it.book.IsText && it.book.Started && !it.finished }
+                                ?: recent.firstOrNull { it.book.IsText && !it.finished }
+                                ?: recent.firstOrNull { it.book.IsText }
                             if (pick != null) {
-                                featured(pick, connection.IsSample, m, open)
+                                featured(pick, mixed, m, home)
                                 VStack {}.height(if (compact) 10 else 22).fixed()
                             }
                         }
                         HStack(8) {
-                            Text(if (query.isEmpty()) "我的书架" else "搜索结果").classes("heading").id("shelf")
-                            Text("$count 本").classes("hint")
+                            Text(if (query.isNotEmpty()) "搜索结果" else if (notes) "书签与笔记" else "我的书架").classes("heading").single()
+                            Text(if (notes) "$count 条" else "$count 本").classes("hint").id("shelf-count")
+                                .fixed().css("white-space:nowrap;min-width:34px")
                             Spacer()
-                            if (connection.IsLocal && books.isNotEmpty()) Button(if (m.managing) "完成" else "管理") {
-                                m.managing = !m.managing
-                                m.removing = 0
-                            }.classes("link").id("manage-local")
-                            if (!m.managing) command(if (m.byName) "arrow-down-a-z" else "arrow-down-wide-narrow",
-                                if (m.byName) "按书名" else "最近阅读") { m.byName = !m.byName; m.page = 0 }
-                                .id("sort").accessibilityLabel(if (m.byName) "改按最近阅读排序" else "改按书名排序")
-                        }.fixed().css("margin-bottom:9px")
+                            if (selected?.local == true && selected.books.isNotEmpty())
+                                Button(if (m.managing) "完成" else "管理") {
+                                    m.managing = !m.managing
+                                    m.removing = 0
+                                }.classes("link").id("manage-local")
+                            if (count > 0 && !m.managing) command(if (m.byName) "arrow-down-a-z" else "history",
+                                if (m.byName) "按书名" else "最近优先") { m.byName = !m.byName; m.page = 0 }
+                                .id("sort")
+                        }.fillWidth().fixed().css("margin-bottom:9px")
                         if (visible.isEmpty()) {
                             VStack(10) {
-                                Icon(if (query.isEmpty()) "library" else "search").size(30).classes("muted")
+                                Icon(if (query.isEmpty()) "book-open" else "search").size(30).classes("muted")
                                 Text(when {
-                                    query.isNotEmpty() -> "没有找到匹配的书"
-                                    m.category == 1 -> "还没有开始阅读"
-                                    m.category == 2 -> "没有未读的书"
+                                    notes && m.readingNotes -> "正在读取笔记…"
+                                    query.isNotEmpty() -> "未找到匹配内容"
+                                    notes -> "还没有书签和笔记"
+                                    selected?.loading == true || m.local.loading -> "正在读取书架…"
+                                    m.category != 0 -> "这个分类还没有图书"
+                                    selected?.error?.isNotBlank() == true -> "暂时无法连接书架"
                                     else -> "书架还是空的"
                                 }).classes("heading")
-                                when {
-                                    query.isNotEmpty() -> Button("清除搜索") { m.reset() }.classes("outline").id("reset")
-                                    m.category != 0 -> Button("查看全部图书") { m.choose(0) }.classes("outline")
-                                    connection.IsLocal -> {
-                                        Text("支持 TXT、EPUB 和 Markdown，保存在本机。").classes("note")
-                                        command("plus", "导入图书", importBook).classes("primary").id("import-first")
-                                    }
-                                    else -> {
-                                        Text("在 Legado Web 上添加书籍后，刷新这里的书架。").classes("note")
-                                        command("refresh-cw", "刷新书架", reload)
-                                    }
-                                }
-                            }.css("align-items:center;margin-top:95px")
-                        } else if (m.managing && connection.IsLocal) {
+                                if (query.isNotEmpty()) Button("清除搜索") { m.reset() }.classes("outline").id("reset")
+                                else if (notes) Text("在正文中添加书签、划线或笔记后，可在这里查看。")
+                                    .classes("note").css("text-align:center")
+                                else if (selected?.remote == true) Button("管理书架") {
+                                    home.showPanel("manage", selected)
+                                }.classes("outline").id("manage-selected")
+                            }.css("align-items:center;margin-top:52px").fixed()
+                        } else if (notes) {
+                            for ((n, item) in visible.withIndex()) markRow(home, m, item, n)
+                        } else if (m.managing && selected?.local == true) {
                             Text("仅移除本机副本和阅读进度，保留笔记与书签。").classes("note").fixed()
-                            for (book in visible) HStack(7) {
+                            for (item in visible) HStack(7) {
+                                val book = item.book
                                 Text(book.Name).single().expanded()
                                 if (m.removing == book.Id) {
                                     Button("取消") { m.removing = 0 }.classes("command")
-                                    Button("确认移除") { remove(book) }.classes("outline").id("confirm-remove")
+                                    Button("确认移除") { home.removeLocal(book) }.classes("outline").id("confirm-remove")
                                 } else symbol("trash-2", "移除《${book.Name}》") { m.removing = book.Id }
-                            }.key(book.Id).fillWidth().fixed().css("padding:8px 0;border-bottom:1px solid var(--line)")
+                            }.key(item.key).fillWidth().fixed().css("padding:8px 0;border-bottom:1px solid var(--line)")
                         } else if (m.listing) {
-                            VStack(spacing=2) { for (book in visible) row(book, compact, m.covers, open) }.fixed()
+                            VStack(spacing=2) { for (item in visible) row(home, m, item, mixed) }.fixed()
                         } else {
-                            Grid(columns=columns, spacing=gap) { for (book in visible) tile(book, coverWidth, compact, m.covers, open) }.fixed()
+                            Grid(columns=columns, spacing=gap) { for (item in visible) tile(home, m, item, coverWidth, mixed) }.fixed()
                         }
-                        if (last > 0) {
-                            HStack(16) {
-                                symbol("chevron-left", "上一页") { m.page = index - 1 }.disabled { index == 0 }
-                                Text("${index+1} / ${last+1}").classes("secondary")
-                                symbol("chevron-right", "下一页") { m.page = index + 1 }.disabled { index == last }
-                            }.fixed().css("justify-content:center;margin-top:16px")
-                        }
+                        if (last > 0) HStack(16) {
+                            symbol("chevron-left", "上一页") { m.page = index - 1 }.disabled { index == 0 }
+                            Text("${index+1} / ${last+1}").classes("hint")
+                            symbol("chevron-right", "下一页") { m.page = index + 1 }.disabled { index == last }
+                        }.fixed().css("justify-content:center;margin-top:16px")
                     }.fillWidth().fixed().css("padding:${gutter}px ${gutter}px 26px;max-width:1500px")
-                }.expanded().ref(m.bookList).key("books-${m.category}-$index-${m.listing}-$query").css("min-height:0;align-items:center")
+                }.expanded().ref(m.bookList).key("books-${selected?.key}-${m.category}-$index-${m.listing}-$query")
+                    .css("min-height:0;align-items:center")
             }.expanded().fillWidth().css("min-height:0").covered(drawer)
-            if (drawer) librarySidebar(m, appearance, connection, recent, logout, open)
+            if (drawer) librarySidebar(home, m, all)
         }.key("shelf-content").expanded().fillHeight().css("min-width:0;position:relative")
-    }.screen(appearance, m.viewport)
+    }.screen(appearance, m.viewport).id("shelf").css("overflow:clip")
 }

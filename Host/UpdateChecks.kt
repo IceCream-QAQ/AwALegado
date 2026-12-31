@@ -75,6 +75,11 @@ internal fun checkUpdates(prefix: String) {
             fun pump() { Thread.Sleep(15); platform.RunFrame() }
             fun find(id: String) = locate(host.Root.RootElement, id)
             fun click(id: String) { host.Root.Input.DispatchClick(checkNotNull(find(id)) { id }); pump() }
+            fun manual() {
+                if (find("settings") == null) click("toggle-sidebar")
+                click("settings")
+                click("check-updates")
+            }
             fun waitFor(id: String) {
                 for (n in 0..180) { pump(); if (find(id) != null) return }
                 error("Missing $id, ${find("update-error")?.TextContent}")
@@ -83,7 +88,7 @@ internal fun checkUpdates(prefix: String) {
             if (mode == "ignored" || mode == "throttled") {
                 check(find("update-panel") == null && mock.checks == if (mode == "ignored") 3 else 2)
                 if (mode == "throttled") return@headless
-                click("check-updates")
+                manual()
             }
             waitFor("release-body")
             check(find("release-body")!!.TextContent.contains("双向同步"))
@@ -102,7 +107,7 @@ internal fun checkUpdates(prefix: String) {
                 "mobile" -> {
                     click("later-update")
                     check(find("update-panel") == null && mock.downloads == 0)
-                    click("check-updates")
+                    manual()
                     waitFor("release-body")
                     click("ignore-update")
                     check(find("update-panel") == null && mock.downloads == 0)
@@ -118,7 +123,7 @@ internal fun checkUpdates(prefix: String) {
                     check(mock.downloads == 1 && mock.saved)
                     click("later-update")
                     mock.version = "0.7.0"
-                    click("check-updates")
+                    manual()
                     waitFor("close-update")
                     check(find("update-title")!!.TextContent == "已是最新版本")
                     click("close-update")

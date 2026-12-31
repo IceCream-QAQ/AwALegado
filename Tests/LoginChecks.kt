@@ -16,48 +16,50 @@ private class Vault : LoginStore() {
 
 private const val address = "https://example.invalid/books/"
 
-private suspend fun Vault.load(expected: Boolean = true): SavedConnection? {
+private suspend fun Vault.load(expected: Boolean = true): List<SavedConnection> {
     val result = TaskCompletionSource1<Boolean>(TaskCreationOptions.RunContinuationsAsynchronously)
-    var saved: SavedConnection? = null
+    var saved = emptyList<SavedConnection>()
     Load({ it() }, { value, ok -> saved = value; result.SetResult(ok) })
     check(result.Task.WaitAsync(TimeSpan.FromSeconds(3.0)).await() == expected)
     return saved
 }
 
-private suspend fun Vault.change(value: String?, expected: Boolean = true) {
+private suspend fun Vault.store(values: List<SavedConnection>, expected: Boolean = true) {
     val result = TaskCompletionSource1<Boolean>(TaskCreationOptions.RunContinuationsAsynchronously)
-    Change(address, value, { it() }, { result.SetResult(it) })
+    Save(values, { it() }, { result.SetResult(it) })
     check(result.Task.WaitAsync(TimeSpan.FromSeconds(3.0)).await() == expected)
 }
 
 internal suspend fun logins() {
     val vault = Vault()
-    check(vault.load() == null)
+    check(vault.load().isEmpty())
     vault.data = address + "\nlgd_test"
-    val legacy = checkNotNull(vault.load())
+    val legacy = vault.load().single()
     check(legacy.Address == address && !legacy.IsAccount && legacy.Credential == "lgd_test")
-    vault.change("jwt:session")
-    check(vault.data == address + "\njwt:session")
-    val session = checkNotNull(vault.load())
-    check(session.Address == address && session.IsAccount && session.Credential == "session")
-    vault.change("lgd_replacement")
-    val replaced = checkNotNull(vault.load())
-    check(!replaced.IsAccount && replaced.Credential == "lgd_replacement")
-    vault.change("password", false)
-    vault.change("jwt:", false)
-    vault.change("lgd_invalid\nextra", false)
+    val other = SavedConnection.Create("https://other.invalid/", "jwt:session")
+    vault.store(listOf(legacy, other))
+    val pair = vault.load()
+    check(pair.size == 2 && pair[0].Credential == "lgd_test" && pair[1].IsAccount &&
+        pair[1].Address == other.Address && pair[1].Credential == "session")
+    vault.store(listOf(pair[1]))
+    check(vault.data == "https://other.invalid/\njwt:session")
+    check(vault.load().single().IsAccount)
+    for (bad in listOf("password", "jwt:", "lgd_invalid\nextra")) {
+        try { SavedConnection.Create(address, bad); error("Invalid credential accepted") }
+        catch (_: System.IO.InvalidDataException) { }
+    }
     vault.locked = true
-    check(vault.load(false) == null)
+    check(vault.load(false).isEmpty())
     vault.locked = false
     vault.dropChanges = true
-    vault.change("jwt:ignored", false)
-    vault.change(null, false)
-    check(vault.load()?.Credential == "lgd_replacement")
+    vault.store(listOf(legacy), false)
+    vault.store(emptyList(), false)
+    check(vault.load().single().Credential == "session")
     vault.dropChanges = false
-    vault.change(null)
-    check(vault.load() == null)
+    vault.store(emptyList())
+    check(vault.load().isEmpty())
     vault.data = "malformed"
-    check(vault.load(false) == null)
-    vault.change(null)
-    println("PASS remembered connections, legacy keys, replacement, failed reads/writes and removal")
+    check(vault.load(false).isEmpty())
+    vault.store(emptyList())
+    println("PASS multiple remembered shelves, legacy credentials, selective removal and failed storage")
 }

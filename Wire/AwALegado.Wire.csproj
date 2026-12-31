@@ -20,7 +20,6 @@
     <ProjectReference Include="../Models/AwALegado.Models.csproj" />
     <EmbeddedResource Include="../Verification/vendor/*" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../licenses/*.txt" LogicalName="licenses/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../assets/Paper.png" LogicalName="Paper.png" />
     <EmbeddedResource Include="../assets/Samples.txt" LogicalName="Samples.txt" />
   </ItemGroup>
 </Project>

@@ -84,7 +84,7 @@ Kotlin 要求注解参数为编译期常量。DotKt 可以在方法中对导入�
 
 1. `Wire : JsonSerializerContext` 列出协议根类型。JSON 源生成器在构建时生成类型信息。模型定义、校验、请求和错误映射都由 Kotlin 完成。保留 [System.Text.Json 源生成](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/source-generation) 后，测试仍可关闭反射序列化。
 2. `InlineMarkup.Tags()` 是 [GeneratedRegex](https://learn.microsoft.com/en-us/dotnet/standard/base-types/regular-expression-source-generators) 所需的分部方法。保留原有表达式、文化无关选项和 1 秒超时。分段、编号、处理图片和换行的逻辑在 [Core/Text.kt](../Core/Text.kt)。改用运行时正则也是备选方案，但会改变已有的源生成路径。
-3. `Wire.OpenResource` 通过 `typeof(Wire).Assembly` 定位资源。`Paper.png`、`Samples.txt`、Cap 的脚本和 WASM、许可证由该工程嵌入。资源读取和流的释放在 [Core/Resources.kt](../Core/Resources.kt)。本机实验中，DotKt 项目里显式声明的普通 `EmbeddedResource` 未出现在程序集清单中。
+3. `Wire.OpenResource` 通过 `typeof(Wire).Assembly` 定位资源。`ReaderVersion.txt`、`Samples.txt`、Cap 的脚本和 WASM、许可证由该工程嵌入。资源读取和流的释放在 [Core/Resources.kt](../Core/Resources.kt)。本机实验中，DotKt 项目里显式声明的普通 `EmbeddedResource` 未出现在程序集清单中。
 
 **退出条件**　资源可在 DotKt 项目稳定嵌入并由原生包读取后，先移走资源入口。JSON 与正则两项分别需要可供 DotKt 使用的源生成方案，或通过协议兼容、超时和 NativeAOT 测试的替代实现。无需为了移除少量声明而引入动态反射。
 
@@ -114,7 +114,7 @@ Kotlin 没有 C# 的 `partial` 方法语法，DotKt 0.9.37 的 Kotlin 编译阶�
 
 - [HTTP 传输](../Core/Protocol.kt) 使用同一套 `HttpClient` 规则。禁止自动重定向和 Cookie，区分匿名、API Key 和 Bearer。后台任务只接受受限的任务标识，后续请求使用 GET 并共享超时。登录失败不会把原始密码或票据回显到界面。
 - [异步请求](../Core/Async.kt) 用 Kotlin `suspend` 和 [.NET await 桥接](https://github.com/tmyt/dotkt/blob/main/docs/coroutine-abi.md)。从 CLR 线程池启动，回到 UI 队列后再次检查取消状态。摘要、评论详情和阅读请求分别持有取消源。进度使用独立的 [ProgressWriter](../Core/Session.kt)，等待前一笔写入完成后再发送下一笔，退出时可提前结束防抖等待。
-- [登录记录](../Core/LoginStore.kt) 沿用 `AwALegado.OpenAPI.v1` 与两行存储格式，兼容旧 API Key 和带 `jwt:` 前缀的会话。Android 保留原密钥别名、密文格式和免备份目录。iOS 保留服务名、账户名和访问级别。读取、写入、删除都有结果核验。
+- [登录记录](../Core/LoginStore.kt) 沿用 `AwALegado.OpenAPI.v1`，按连接逐对保存地址与凭据，兼容旧版单条 API Key 和带 `jwt:` 前缀的会话。Android 保留原密钥别名、密文格式和免备份目录。iOS 保留服务名、账户名和访问级别。读取、写入、删除都有结果核验。
 - [分页](../Paging/PageLayout.kt) 根据实际行高裁切，评论编号在清理标记前计算。手势结束、组件销毁或模式切换时关闭帧订阅。移动端切换前后台时解除不再需要的事件和音量观察。
 - [网页登录](../Verification/SiteLoginView.kt) 保留源站与路径限制。只有明确点击连接书架时才确认当前网页会话，并在读取后检查页面代次。Cap 的脚本、WASM 和内容安全策略仍来自同一套资源。
 
