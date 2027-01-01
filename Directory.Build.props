@@ -2,6 +2,6 @@
   <PropertyGroup>
     <Version>0.9.0</Version>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
-    <ApplicationVersion>59</ApplicationVersion>
+    <ApplicationVersion>60</ApplicationVersion>
   </PropertyGroup>
 </Project>

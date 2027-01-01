@@ -32,6 +32,13 @@ git archive HEAD | docker run --rm -i --platform "linux/$platform" -w /build \
         export PATH="$DOTNET_ROOT:$JAVA_HOME/bin:$PATH"
         python=python3
         if [[ "$1" == 8 ]]; then python=python3.11; fi
+        if [[ "$1" == 10 ]]; then
+            # EL10 mirrorlist can return HTTP 200 with no URLs. Use the
+            # official base URLs packaged by Rocky, retaining its GPG checks.
+            sed -i -E -e "s/^(mirrorlist|metalink)=/#&/" \
+                -e "s|^#baseurl=https?://dl\.rockylinux\.org/|baseurl=https://dl.rockylinux.org/|" \
+                /etc/yum.repos.d/rocky{,-extras}.repo
+        fi
         dnf -y --setopt=install_weak_deps=False install "$python" tar gzip diffutils binutils clang gcc-c++ \
             zlib-devel rpm-build squashfs-tools libicu sqlite-libs openssl-libs krb5-libs tzdata fontconfig </dev/null
         tar -xf -
