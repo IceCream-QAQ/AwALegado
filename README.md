@@ -1,6 +1,10 @@
-# AwALegado
+# 云图 Yuntu
 
-用 Kotlin 和 [kAwA](https://github.com/IceCream-QAQ/kAwA) 写的文字阅读器。可以离线导入图书，也可以连接 [kukume/legado-web](https://github.com/kukume/legado-web) 的账号接口或 OpenAPI v1。桌面和移动端共用 Reader，使用 [DotKt](https://github.com/tmyt/dotkt) 编译并通过 .NET NativeAOT 发布。
+**你的私人图书馆**
+
+云图是一款本地优先的跨平台阅读器。可以离线导入图书，也可以连接 [kukume/legado-web](https://github.com/kukume/legado-web) 的账号接口或 OpenAPI v1。桌面和移动端共用 Kotlin 和 [kAwA](https://github.com/IceCream-QAQ/kAwA) 编写的界面，通过 [DotKt](https://github.com/tmyt/dotkt) 编译并用 .NET NativeAOT 发布。
+
+云图的英文名是 Yuntu，原名 AwALegado。仓库、应用标识、安装包文件名和本地数据目录保持不变。已有用户可以继续通过原渠道更新。
 
 ## 我的书架
 
@@ -77,7 +81,7 @@ Android 的系统返回键和返回手势、桌面 Esc、鼠标后退键、⌘[ 
 
 悬停高亮跟随当前输入方式。手指点按时只显示按压反馈，松手后高亮消失。移动鼠标或使用触控板控制指针时，悬停高亮自动恢复。支持悬停的笔也可以在笔尖离开屏幕移动时触发高亮。切换输入方式不会改变触控区域大小、选中状态或键盘焦点提示。
 
-通过 PlayCover 运行 iPad 版时，请在 AwALegado 的「图像设置」里将分辨率选为「Resizable」（可调整大小），宽高比选「Free」（自由），然后重新打开应用。若选择「自动（基于显示器分辨率）」，应用可能收到大于窗口的画布，导致右侧插图和底部按钮被裁切。
+通过 PlayCover 运行 iPad 版时，请在云图的「图像设置」里将分辨率选为「Resizable」（可调整大小），宽高比选「Free」（自由），然后重新打开应用。若选择「自动（基于显示器分辨率）」，应用可能收到大于窗口的画布，导致内容被裁切。
 
 | 区域 | 窄屏 | 空间增加后 |
 | --- | --- | --- |

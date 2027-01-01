@@ -1059,11 +1059,11 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
     private fun menus() {
         val root = Root ?: return
         if (updateVisible) {
-            root.installMenus(appearance, "AwALegado", {}, {})
+            root.installMenus(appearance, appDisplayName(), {}, {})
             return
         }
         if (screen == "connect") {
-            root.installMenus(appearance, "AwALegado", {}) {
+            root.installMenus(appearance, appDisplayName(), {}) {
                 group("书架") {
                     item(actionLabel, enabled = !storageBusy && busy.isEmpty()) { connect() }
                     item("取消", enabled = !storageBusy) { dismissSheet() }
@@ -1078,7 +1078,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                 }
             }
         } else if (screen == "shelf") {
-            root.installMenus(appearance, "AwALegado", {
+            root.installMenus(appearance, appDisplayName(), {
                 item(if (model.sidebar) "隐藏侧栏" else "显示侧栏", "Meta+Control+S") { model.sidebar = !model.sidebar }
                 item("网格视图", "Meta+1") { model.listing = false }.IsChecked = !model.listing
                 item("列表视图", "Meta+2") { model.listing = true }.IsChecked = model.listing
@@ -1094,7 +1094,7 @@ class Home(private val isolated: Boolean = false, private val deviceStore: Login
                     item("设置…") { showPanel("settings") }
                 }
             }
-        } else if (screen != "reading") root.installMenus(appearance, "AwALegado", {}, {})
+        } else if (screen != "reading") root.installMenus(appearance, appDisplayName(), {}, {})
     }
 
     override fun body() = ui {

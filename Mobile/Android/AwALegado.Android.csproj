@@ -5,7 +5,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);Runtime/**</DefaultItemExcludes>
     <AssemblyName>AwALegado</AssemblyName>
     <ApplicationId>io.github.icecream_qaq.awalegado</ApplicationId>
-    <ApplicationTitle>AwALegado</ApplicationTitle>
+    <ApplicationTitle>Yuntu</ApplicationTitle>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <AndroidPackageFormats>apk</AndroidPackageFormats>

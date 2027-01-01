@@ -5,7 +5,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);Runtime/**</DefaultItemExcludes>
     <AssemblyName>AwALegado</AssemblyName>
     <ApplicationId>io.github.icecream-qaq.awalegado</ApplicationId>
-    <ApplicationTitle>AwALegado</ApplicationTitle>
+    <ApplicationTitle>Yuntu</ApplicationTitle>
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
     <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
     <PublishAot>true</PublishAot>
@@ -17,5 +17,6 @@
   <ItemGroup>
     <ProjectReference Include="Runtime/AwALegado.iOS.Runtime.csproj" />
     <BundleResource Include="../../licenses/*.txt" Link="licenses/%(Filename)%(Extension)" />
+    <BundleResource Include="../../assets/Apple/**/*.strings" Link="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

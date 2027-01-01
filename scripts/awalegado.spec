@@ -6,7 +6,7 @@
 Name:           awalegado
 Version:        %{app_version}
 Release:        %{app_release}.el%{el_major}
-Summary:        Native desktop reader for Legado Web
+Summary:        Yuntu book reader with local and Legado Web libraries
 License:        NOASSERTION
 URL:            https://github.com/IceCream-QAQ/AwALegado
 Requires:       glibc >= %{glibc_floor}
@@ -14,7 +14,7 @@ Requires:       libicu, openssl-libs, ca-certificates, fontconfig, libX11, sqlit
 Recommends:     gstreamer1-plugins-base, gstreamer1-plugins-good
 
 %description
-AwALegado synchronizes books and reading progress with Legado Web.
+Yuntu reads local books and synchronizes reading progress with Legado Web.
 
 %install
 mkdir -p "%{buildroot}"

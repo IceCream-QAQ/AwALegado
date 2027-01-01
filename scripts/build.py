@@ -113,7 +113,7 @@ def linux(rid, binary, work):
     (app / "AppRun").symlink_to("usr/bin/AwALegado")
     (app / desktop.name).symlink_to(desktop.relative_to(app))
     desktop.write_text(
-        "[Desktop Entry]\nType=Application\nName=AwALegado\nExec=AwALegado\n"
+        "[Desktop Entry]\nType=Application\nName=Yuntu\nName[zh]=云图\nExec=AwALegado\n"
         "Icon=awalegado\nCategories=Office;Literature;\nTerminal=false\n"
         f"X-AppImage-Version={build_version().name}\n", encoding="utf-8")
     payload = work / "root.squashfs"
@@ -169,7 +169,7 @@ def macos_dmg(bundle, work):
     dmg = work / "AwALegado-macos-arm64.dmg"
     icon = ROOT / "assets/DmgVolume.icns"
     locations = {bundle.name: (186, 196), "Applications": (474, 196)}
-    build_dmg(str(dmg), "AwALegado", lookForHiDPI=False, settings={
+    build_dmg(str(dmg), "云图 Yuntu", lookForHiDPI=False, settings={
         "format": "UDZO", "filesystem": "HFS+",
         "files": [str(bundle)], "symlinks": {"Applications": "/Applications"},
         "icon": str(icon), "background": str(background),
@@ -202,18 +202,32 @@ def macos_dmg(bundle, work):
     return dmg
 
 
+def verify_apple_names(resources):
+    # The iOS SDK may compile .strings files into binary property lists.
+    for lang, name in (("en", "Yuntu"), ("zh-Hans", "云图"), ("zh-Hant", "云图")):
+        strings = resources / f"{lang}.lproj/InfoPlist.strings"
+        label = subprocess.check_output(
+            ["plutil", "-extract", "CFBundleDisplayName", "raw", strings], encoding="utf-8").strip()
+        require(label == name, f"Unexpected application name for {lang}: {label}")
+
+
 def macos(binary, work):
     bundle = work / "AwALegado.app"
     contents = bundle / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     shutil.copytree(ROOT / "licenses", contents / "Resources/licenses")
+    for locale in (ROOT / "assets/Apple").glob("*.lproj"):
+        shutil.copytree(locale, contents / "Resources" / locale.name)
+    verify_apple_names(contents / "Resources")
     version = build_version()
     info = plistlib.loads((ROOT / "Desktop/Info.plist").read_bytes())
     info["CFBundleShortVersionString"] = version.numeric
     info["CFBundleVersion"] = version.build
     (contents / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
     shutil.copy2(ROOT / "assets/AwALegado.icns", contents / "Resources")
-    executable = contents / "MacOS/AwALegado"
+    # AwAUI's macOS application menu uses the process name. The enclosing
+    # bundle stays AwALegado.app so it replaces earlier installations.
+    executable = contents / "MacOS" / info["CFBundleExecutable"]
     shutil.copy2(binary, executable)
     run("plutil", "-lint", contents / "Info.plist")
     unsigned(executable)
@@ -236,6 +250,7 @@ def ios(project, work):
             "Unexpected iOS display version or build number")
     require(set(info["UIDeviceFamily"]) == {1, 2} and info["CFBundleSupportedPlatforms"] == ["iPhoneOS"],
             "Expected a device app supporting iPhone and iPad")
+    verify_apple_names(staged)
     unsigned(staged / info["CFBundleExecutable"])
     require(not list(staged.rglob("embedded.mobileprovision")) and not list(staged.rglob("_CodeSignature")),
             "Unexpected signing material in app")

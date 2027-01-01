@@ -4,8 +4,13 @@ import AwAUI.UI.Button
 import AwAUI.UI.Node
 import AwAUI.UI.Role
 import AwAUI.Svg.SvgDocument
+import System.Globalization.CultureInfo
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
+
+private const val chineseName = "云图"
+private const val englishName = "Yuntu"
+fun appDisplayName() = if (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh") chineseName else englishName
 
 private val brandMark = SvgDocument.Parse("""<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
 <path fill="currentColor" d="M3 7.5Q9 7.5 15 12V26Q10 22 3 22Z M29 7.5Q23 7.5 17 12V26Q22 22 29 22Z"/>
@@ -15,7 +20,10 @@ private val brandMark = SvgDocument.Parse("""<svg xmlns="http://www.w3.org/2000/
 internal fun UiScope.brand() {
     HStack(9) {
         VStack { Icon(brandMark).size(22) }.classes("mark").size(30)
-        Text("AwALegado").fontSize(16).bold().css("letter-spacing:-0.35px")
+        HStack(6) {
+            Text(chineseName).fontSize(17).bold()
+            Text(englishName).fontSize(14).classes("secondary").css("font-weight:500;letter-spacing:-0.2px")
+        }.id("brand-name")
     }.fixed()
 }
 

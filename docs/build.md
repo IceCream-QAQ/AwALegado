@@ -105,7 +105,7 @@ Release 只包含 `-release.apk`。安装前可用 `apksigner verify --verbose -
 
 - Windows 只分发未签名的 amd64 EXE。网页登录依赖系统 WebView2 Runtime。
 - Linux 按 CPU 和系统 C 库选择安装包。可直接运行 AppImage，也可以通过系统包管理器安装 RPM 或 DEB。
-- macOS 两种包中的应用相同。打开 DMG 后，将左侧 AwALegado 拖入右侧「应用程序」文件夹。TAR 可用 `tar -xf AwALegado-macos-arm64.app.tar` 展开。分发副本移除了链接器临时签名，也没有公证。[Apple Silicon 要求代码签名](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app)。如已核实来源并决定本地测试，可在可写目录运行 `codesign --force --sign - --timestamp=none AwALegado.app`，再执行 `codesign --verify --strict AwALegado.app`。本地签名不提供开发者身份或公证。
+- macOS 两种包中的应用相同。打开 DMG 后，将左侧的云图（Yuntu）拖入右侧「应用程序」文件夹。TAR 可用 `tar -xf AwALegado-macos-arm64.app.tar` 展开。分发副本移除了链接器临时签名，也没有公证。[Apple Silicon 要求代码签名](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app)。如已核实来源并决定本地测试，可在可写目录运行 `codesign --force --sign - --timestamp=none AwALegado.app`，再执行 `codesign --verify --strict AwALegado.app`。本地签名不提供开发者身份或公证。
 - Android 使用 Release 模式的 [NativeAOT](https://learn.microsoft.com/dotnet/android/messages/xa1040)，APK 仅包含 arm64-v8a。为兼容自建服务，应用允许 HTTP，公网请使用 HTTPS。系统 WebView 可能保留站点数据。
 - iOS 和 iPadOS 共用一个面向真机的未签名 IPA，包含 `Payload/AwALegado.app`。安装前需要用自己的 Apple 签名身份和相应描述文件重新签名。包内没有证书私钥或描述文件。
 
@@ -139,7 +139,7 @@ Debian 和 Ubuntu 用户可选择对应架构的 DEB。RHEL 系用户按系统�
 
 在[首次分层构建](https://github.com/IceCream-QAQ/AwALegado/actions/runs/52086649970)中，两种架构检查出的最高 GLIBC 符号版本一致。EL8 为 2.27，EL9 为 2.34，EL10 为 2.38。该结果用于核对链接环境，实际运行还取决于 CPU、图形库、ICU 和 OpenSSL。支持范围按表中构建基线选择。
 
-以下命令按系统和架构任选一组。安装后可从应用菜单或命令 `AwALegado` 启动。RPM 和 DEB 包名均为 `awalegado`，可分别用 `sudo dnf remove awalegado` 或 `sudo apt remove awalegado` 卸载。包管理器使用应用版本和构建号识别升级，RPM 还会加上 `.el8`、`.el9` 或 `.el10` 后缀。卸载不删除用户目录里的数据。
+以下命令按系统和架构任选一组。安装后可从应用菜单的「云图」或「Yuntu」启动。命令仍为 `AwALegado`，RPM 和 DEB 包名均为 `awalegado`，可分别用 `sudo dnf remove awalegado` 或 `sudo apt remove awalegado` 卸载。包管理器使用应用版本和构建号识别升级，RPM 还会加上 `.el8`、`.el9` 或 `.el10` 后缀。卸载不删除用户目录里的数据。
 
 ```sh
 # Debian / Ubuntu，amd64
@@ -189,6 +189,10 @@ python3 scripts/build.py ios-arm64
 ### iOS 打包验证
 
 切换后两次 iOS 任务均生成了未签名 IPA。按工作流创建至任务开始计算，[第一次](https://github.com/IceCream-QAQ/AwALegado/actions/runs/52082126547/job/161041256923) 等待 33 秒，[第二次](https://github.com/IceCream-QAQ/AwALegado/actions/runs/52083150346/job/161044384176) 等待 6 秒。排队时长会随运行器容量变化。两次运行产物的 `DTXcode` 均为 `2630`，iPhoneOS SDK 为 26.2，`MinimumOSVersion` 和 Mach-O 的 `minos` 均为 15.0，设备族包含 iPhone 和 iPad。
+
+## 应用名称
+
+中文显示名为「云图」，英文名为 Yuntu。应用标识、仓库、程序集、数据目录和 Release 产物文件名沿用原值。macOS 保留 `AwALegado.app` 的磁盘路径和同名的基础 `CFBundleDisplayName`，Finder 才会使用本地化的名称。菜单栏取自包内的进程名 `Yuntu`。macOS 和 iOS 共享 `assets/Apple` 中的名称资源。
 
 ## macOS 安装窗口
 

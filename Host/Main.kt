@@ -38,6 +38,9 @@ class Launcher {
     }
 
     private fun launch(args: Array<String>) {
+        // The Mac bundle runs as Yuntu. Keep the original AwAUI preferences
+        // and Keychain namespace even if NativeAOT falls back to the process name.
+        if (OperatingSystem.IsMacOS()) AwAUI.Platform.DesktopServices.AppId = "AwALegado"
         MediaRegistry.RegisterDefault(DesktopMedia.CreateBackend())
         WebViewRegistry.RegisterDefault(DesktopWebView.CreateBackend())
         AppTheme.Use(AppTheme.None)
@@ -66,7 +69,7 @@ class Launcher {
         if (!smoke) app.enableUpdates()
         try {
             application {
-                name = "AwALegado"
+                name = appDisplayName()
                 styleSheet(styles)
                 window {
                     size(1120, 720)
@@ -77,7 +80,9 @@ class Launcher {
                     checkNotNull(host.Dispatcher).Post {
                         host.RunFrame()
                         val menus = host.Platform.MenuBar.Menu?.Items?.Count ?: 0
-                        println("AwALegado: " + host.BackendName + " / menu groups=" + menus + " / system menu=" + host.Platform.MenuBar.IsSupported)
+                        check(host.TopLevel?.Title == appDisplayName())
+                        if (OperatingSystem.IsMacOS()) check(AwAUI.Platform.DesktopServices.AppId == "AwALegado")
+                        println(appDisplayName() + " / " + host.BackendName + " / menu groups=" + menus + " / system menu=" + host.Platform.MenuBar.IsSupported)
                         host.Window.Close()
                     }
                 }
@@ -165,6 +170,8 @@ private fun preview(args: Array<String>) {
             resize.pullLibrarySheet()
         }
         openLibrary()
+        val brand = checkNotNull(find("brand-name")).TextContent
+        check(brand.contains("云图") && brand.contains("Yuntu"))
         click("add-library")
         waitFor("provider-legado")
         saveFrame(host, "$prefix-add.png")

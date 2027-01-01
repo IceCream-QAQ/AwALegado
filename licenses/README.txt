@@ -1,4 +1,4 @@
-AwALegado third-party notices
+Yuntu (云图) third-party notices
 
 DotKt.Stdlib 0.9.37 (Kotlin/CLR, Kotlin 2.4.21) and kAwA 0.1.0-preview.1
 Apache License 2.0, see Apache-2.0.txt
@@ -17,7 +17,7 @@ https://lucide.dev
 See DotNet.txt and DotNet-notices.txt
 https://github.com/dotnet/runtime
 
-AwALegado connects to the separately installed kukume/legado-web service
+Yuntu connects to the separately installed kukume/legado-web service
 over its OpenAPI. Neither the server nor the Legado rule engine is bundled.
 
 Cap widget 0.1.69 and @cap.js/wasm 0.0.8

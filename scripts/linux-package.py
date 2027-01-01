@@ -55,7 +55,7 @@ def deb(usr, dest, temp, arch, el, version, release):
         f"Depends: libc6 (>= {FLOORS[el]}), ca-certificates, openssl, icu-devtools, libfontconfig1, libx11-6, libsqlite3-0\n"
         "Recommends: fonts-noto-cjk, libsecret-1-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav\n"
         "Suggests: libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37\n"
-        "Description: Native desktop reader for Legado Web\n", encoding="utf-8")
+        "Description: Yuntu book reader with local and Legado Web libraries\n", encoding="utf-8")
     subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", root, dest], check=True)
     for field, expected in (("Package", "awalegado"), ("Version", f"{version}-{release}"), ("Architecture", arch)):
         require(command("dpkg-deb", "-f", dest, field) == expected, f"Wrong DEB {field}")

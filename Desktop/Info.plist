@@ -2,16 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>AwALegado</string>
+    <key>CFBundleName</key><string>Yuntu</string>
+    <!-- Finder requires this base name to match AwALegado.app before it
+         will use the localized display name from InfoPlist.strings. -->
     <key>CFBundleDisplayName</key><string>AwALegado</string>
     <key>CFBundleIdentifier</key><string>io.github.icecream-qaq.awalegado</string>
-    <key>CFBundleExecutable</key><string>AwALegado</string>
+    <key>CFBundleExecutable</key><string>Yuntu</string>
     <key>CFBundleIconFile</key><string>AwALegado.icns</string>
     <key>CFBundleVersion</key><string>10</string>
     <key>CFBundleShortVersionString</key><string>0.5.2</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.books</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>NSHighResolutionCapable</key><true/>
