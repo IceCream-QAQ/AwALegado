@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254">
+  <defs>
+    <linearGradient id="sail" gradientUnits="userSpaceOnUse" x1="483" y1="540" x2="732" y2="623">
+      <stop stop-color="#fcf3e9"/>
+      <stop offset=".50" stop-color="#f6ece1"/>
+      <stop offset=".80" stop-color="#ede1d5"/>
+      <stop offset="1" stop-color="#e0d3c3"/>
+    </linearGradient>
+    <radialGradient id="fold" cx=".7" cy="1.18" r=".81">
+      <stop stop-color="#fbefe1"/>
+      <stop offset=".48" stop-color="#d1c2b0"/>
+      <stop offset=".8" stop-color="#b3a28f"/>
+      <stop offset="1" stop-color="#91806e"/>
+    </radialGradient>
+    <linearGradient id="jib" gradientUnits="userSpaceOnUse" x1="846" y1="643" x2="987" y2="677">
+      <stop stop-color="#f7ede2"/>
+      <stop offset="1" stop-color="#e8ddce"/>
+    </linearGradient>
+    <linearGradient id="hull" x1="0" y1=".7" x2="1" y2=".4">
+      <stop stop-color="#f2e7db"/>
+      <stop offset=".29" stop-color="#f6ebe0"/>
+      <stop offset=".65" stop-color="#ece0d4"/>
+      <stop offset="1" stop-color="#dacdbd"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fold)" d="M198 921C432 784 649 761 677 840L666 859C659 875 620 900 592 911Q419 927 198 921Z"/>
+  <path fill="url(#sail)" d="M198 921C341 739 613 497 649.5 188C791 472 785 674 666 859C658 779 432 785 198 921Z"/>
+  <path fill="url(#jib)" d="M755 414C858 532 976 729 1014 809C926 793 781 827 694 875C795 741 814 575 755 414Z"/>
+  <path fill="url(#hull)" d="M198 921C481 927 785 897 1060 806C871 982 805 1124 268 1033Z"/>
+  <path fill="#fffaf2" d="M198 921C481 927 785 897 1060 806C785 903 481 931 198 921Z"/>
+</svg>

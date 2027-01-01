@@ -190,9 +190,15 @@ python3 scripts/build.py ios-arm64
 
 切换后两次 iOS 任务均生成了未签名 IPA。按工作流创建至任务开始计算，[第一次](https://github.com/IceCream-QAQ/AwALegado/actions/runs/52082126547/job/161041256923) 等待 33 秒，[第二次](https://github.com/IceCream-QAQ/AwALegado/actions/runs/52083150346/job/161044384176) 等待 6 秒。排队时长会随运行器容量变化。两次运行产物的 `DTXcode` 均为 `2630`，iPhoneOS SDK 为 26.2，`MinimumOSVersion` 和 Mach-O 的 `minos` 均为 15.0，设备族包含 iPhone 和 iPad。
 
-## 应用名称
+## 应用名称和图标
 
 中文显示名为「云图」，英文名为 Yuntu。应用标识、仓库、程序集、数据目录和 Release 产物文件名沿用原值。macOS 保留 `AwALegado.app` 的磁盘路径和同名的基础 `CFBundleDisplayName`，Finder 才会使用本地化的名称。菜单栏取自包内的进程名 `Yuntu`。macOS 和 iOS 共享 `assets/Apple` 中的名称资源。
+
+帆船图标「一叶舟」的矢量原稿在 [Yuntu.svg](../assets/Yuntu.svg)，侧栏直接使用该图。图标输出不超过 40 像素时使用 [Yuntu-small.svg](../assets/Yuntu-small.svg)，加宽帆间留白。修改后在 macOS 仓库根目录执行 `swift scripts/Icon.swift`，将生成的资源一起提交。每个尺寸都从矢量稿直接渲染。
+
+- [Android 自适应图标](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive)使用 `@mipmap/awalegado`。Android 8 及以上由启动器合成墨黑底色与透明帆船前景。图层大小为 108 dp，帆船放在中心直径 66 dp 的安全区内。主题图标复用前景的透明度。Android 7 使用五档密度的独立图标。
+- [iOS 和 iPadOS 图标目录](https://developer.apple.com/documentation/xcode/configuring-your-app-icon)采用 All Sizes。iPhone 和 iPad 分别提供通知、设置、搜索和主屏幕图标，包含 iPad Pro 的 167 像素图标与 1024 像素的商店图标。所有文件均为方形 RGB PNG，由系统处理圆角。
+- [macOS 图标集](https://developer.apple.com/library/archive/documentation/GraphicsAnimation/Conceptual/HighResolutionOSX/Optimizing/Optimizing.html)为应用和安装盘分别提供 16、32、128、256、512 点的 1× 和 2× 图标，用 `iconutil` 打包为 ICNS。Windows 使用 16 至 256 像素的七档 ICO，Linux 使用 256 像素 PNG。
 
 ## macOS 安装窗口
 

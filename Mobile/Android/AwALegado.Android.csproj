@@ -15,7 +15,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="Runtime/AwALegado.Android.Runtime.csproj" />
-    <AndroidResource Include="../../assets/awalegado.png" Link="Resources/drawable-xxxhdpi/awalegado.png" />
     <AndroidAsset Include="../../licenses/*.txt" Link="Assets/licenses/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

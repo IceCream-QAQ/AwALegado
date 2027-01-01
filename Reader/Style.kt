@@ -4,7 +4,9 @@ import AwAUI.UI.Button
 import AwAUI.UI.Node
 import AwAUI.UI.Role
 import AwAUI.Svg.SvgDocument
+import Legado.Resources
 import System.Globalization.CultureInfo
+import System.Text.Encoding
 import awaui.kotlin.*
 import awaui.kotlin.icons.Icon
 
@@ -12,14 +14,11 @@ private const val chineseName = "云图"
 private const val englishName = "Yuntu"
 fun appDisplayName() = if (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh") chineseName else englishName
 
-private val brandMark = SvgDocument.Parse("""<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-<path fill="currentColor" d="M3 7.5Q9 7.5 15 12V26Q10 22 3 22Z M29 7.5Q23 7.5 17 12V26Q22 22 29 22Z"/>
-<path fill="currentColor" opacity=".62" d="M6 3Q12 3 16 7Q20 3 26 3V6Q20 6 16 10Q12 6 6 6Z"/>
-</svg>""")
+private val brandMark = SvgDocument.Parse(Encoding.UTF8.GetString(Resources.Read("Yuntu.svg")))
 
 internal fun UiScope.brand() {
     HStack(9) {
-        VStack { Icon(brandMark).size(22) }.classes("mark").size(30)
+        VStack { Icon(brandMark).size(30) }.classes("appIcon").size(30)
         HStack(6) {
             Text(chineseName).fontSize(17).bold()
             Text(englishName).fontSize(14).classes("secondary").css("font-weight:500;letter-spacing:-0.2px")
@@ -71,6 +70,7 @@ button { display:flex; align-items:center; justify-content:center; flex-shrink:0
 button:active { background-color:var(--selected); }
 button:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 button:disabled { opacity:0.38; cursor:default; }
+.appIcon { border-radius:7px; background-color:#05060c; }
 .mark { align-items:center; justify-content:center; border-radius:8px; color:var(--inverse); background-color:var(--primary); }
 .rule { background-color:var(--line); }
 .secondary { color:var(--secondary); }

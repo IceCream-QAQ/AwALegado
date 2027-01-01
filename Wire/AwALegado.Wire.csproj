@@ -21,5 +21,6 @@
     <EmbeddedResource Include="../Verification/vendor/*" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../licenses/*.txt" LogicalName="licenses/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/Samples.txt" LogicalName="Samples.txt" />
+    <EmbeddedResource Include="../assets/Yuntu.svg" LogicalName="Yuntu.svg" />
   </ItemGroup>
 </Project>
