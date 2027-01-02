@@ -8,6 +8,7 @@ import AwAUI.Headless.HeadlessWindow
 import AwAUI.Platform.*
 import AwAUI.UI.UIHost
 import AwAUI.UI.Element
+import AwAUI.UI.InputElement
 import Legado.Paging.ReadingOrientation
 import Legado.Paging.ReadingSettings
 import System.TimeSpan
@@ -229,6 +230,59 @@ internal class ResizeChecks(
         resize(original)
         visible("secret")
         check(secret.IsFocused)
+    }
+
+    fun shelfSearch(app: Home, settings: HeadlessPlatformSettings) {
+        val primary = settings.PrimaryPointerCapability
+        val any = settings.AnyPointerCapability
+        val folded = Size(390f, 844f)
+        val unfolded = Size(800f, 820f)
+        val bars = Thickness(0.0, 24.0, 0.0, 16.0)
+        val ime = window.HeadlessTextInput
+        try {
+            settings.SetPointerCapabilities(PointerCapability.Coarse, PointerCapability.Coarse)
+            resize(folded, bars)
+            tap("toggle-sidebar")
+            visible("close-library")
+            resize(unfolded, bars)
+            val field = get("search") as InputElement
+            tap("search")
+            ime.Show()
+            val changes = ime.ClientChangedCount
+            fun checkEditor(secondRow: Boolean) {
+                visible("search")
+                check(field === get("search") && field.IsFocused && ime.IsKeyboardShown &&
+                    ime.ClientChangedCount == changes) { "Shelf reflow interrupted the input method" }
+                val row = get("toggle-sidebar").BoundingRect
+                check((field.BoundingRect.Top >= row.Bottom) == secondRow)
+            }
+            checkEditor(true)
+            // IME insets reduce the height below 510. Undocking the sidebar
+            // makes the content wider, moving the same input to the first row.
+            resize(unfolded, Thickness(0.0, 24.0, 0.0, 330.0))
+            checkEditor(false)
+            ime.Compose("hu", 2)
+            pump()
+            resize(unfolded, bars)
+            checkEditor(true)
+            // Also exercise an actual window resize and folding while composing.
+            resize(Size(800f, 500f), bars)
+            checkEditor(false)
+            resize(folded, bars)
+            checkEditor(true)
+            check(ime.IsComposing)
+            ime.CommitComposition("湖")
+            repeat(3) { pump() }
+            checkEditor(true)
+            check(field.Value == "湖" && locate(host.Root.RootElement, "book-2") == null)
+            check(app.navigateBack())
+            repeat(3) { pump() }
+            check(!field.IsFocused && !ime.IsKeyboardShown && field.Value.isEmpty())
+        } finally {
+            settings.SetPointerCapabilities(primary, any)
+            resize(original)
+        }
+        println("PASS shelf search retains focus, keyboard and composition through IME insets and folding")
     }
 
     fun pullLibrarySheet() {

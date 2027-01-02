@@ -883,6 +883,7 @@ private fun preview(args: Array<String>) {
             saveFrame(host, "$prefix-covers.png")
         }
         saveFrame(host, "$prefix-shelf.png")
+        resize?.shelfSearch(app, platform.HeadlessSettings)
         if (live) {
             systemBack()
             waitFor("book-remote-1-1")

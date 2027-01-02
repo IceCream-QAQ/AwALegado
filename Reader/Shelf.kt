@@ -60,6 +60,10 @@ internal class ShelfModel(val viewport: Viewport) {
         category = group
         reset()
     }
+    // A drawer opened on the cover screen can be dormant while docked.
+    // Forget it when editing starts so the IME cannot bring it back over the field.
+    fun onSearchFocus() { drawer = false }
+
     fun focus() {
         if (overlay && drawer) {
             drawer = false
@@ -168,20 +172,24 @@ private fun UiScope.search(m: ShelfModel, separate: Boolean) {
         val placeholder = if (m.category == 4) "搜索摘录、笔记或书名" else "搜索书名或作者"
         TextField(placeholder, m.query) { m.query = it; m.page = 0 }
             .ref(m.searchField).expanded().id("search").accessibilityLabel(placeholder)
+            .configureElement { it.OnFocusIn = { m.onSearchFocus() } }
         if (m.query.isNotEmpty()) symbol("x", "清除搜索") { m.reset(); m.focus() }
             .size(if (m.compact) 44 else 28).id("clear")
     }.classes("field search").css("padding-right:3px")
-        .css(if (separate) "margin:4px 16px 0" else if (m.viewport.width < 950) "width:175px" else "width:215px")
+        .css(if (separate) "order:1;flex:1 1 100%;min-width:0;margin:0 4px 0 8px"
+             else if (m.viewport.width < 950) "width:175px" else "width:215px")
 }
 
 private fun UiScope.libraryToolbar(home: Home, m: ShelfModel, empty: Boolean) {
-    val separate = m.available < 590
+    val separate = !empty && m.available < 590
     val demo = m.selected?.sample == true
     HStack(if (m.compact) 1 else 8) {
         symbol(if (m.overlay) "menu" else "panel-left", if (m.sidebar) "隐藏侧栏" else "显示侧栏") { m.sidebar = !m.sidebar }
             .id("toggle-sidebar").pressed(m.sidebar)
         Text(if (demo && m.category == 0) "试读书架" else m.title).classes("titlebar").single().expanded().id("library-title")
-        if (!empty && !separate) search(m, false)
+        // Keyboard insets can undock the sidebar. Wrap the field in place so
+        // reflow never detaches the active text input client or its composition.
+        if (!empty) search(m, separate)
         if (demo) symbol("arrow-left", "退出试读") { home.select(null) }.id("leave-sample")
         else {
             if (!empty && m.category != 4) symbol("file-plus", "导入图书") { home.importBook() }.id("import-book")
@@ -195,8 +203,8 @@ private fun UiScope.libraryToolbar(home: Home, m: ShelfModel, empty: Boolean) {
             Button(action = { m.listing = true }) { Icon("list").size(16) }
                 .segment(m.listing).id("list").accessibilityLabel("列表视图")
         }.classes("segments").accessibilityLabel("书架显示方式")
-    }.toolbar("书架工具").css(if (separate && !empty) "border:none;padding-right:12px" else "")
-    if (separate && !empty) search(m, true)
+    }.toolbar("书架工具").css(if (separate)
+        "flex-wrap:wrap;row-gap:7px;height:auto;padding:3px 12px 0 8px;border:none" else "")
 }
 
 private fun UiScope.featured(entry: ShelfEntry, mixed: Boolean, m: ShelfModel, home: Home) {
