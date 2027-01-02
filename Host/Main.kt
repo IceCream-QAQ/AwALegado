@@ -486,6 +486,8 @@ private fun preview(args: Array<String>) {
                 when (id) {
                     "cover-3" -> check(size == 576) { "Wrong custom cover size $size" }
                     "cover-4", "cover-2" -> check(size == 256)
+                    "comment-body-31-img-1" -> check(size == 660) { "Unscaled comment image $size" }
+                    "picture-original" -> check(size > 660) { "Viewer kept the thumbnail" }
                     else -> check(size in 1..96) { "Wrong avatar size $size" }
                 }
                 return
@@ -716,13 +718,51 @@ private fun preview(args: Array<String>) {
                 if (withPictures) decoded("comment-avatar-0")
                 val list = checkNotNull(find("review-list")?.ScrollController)
                 check(list.OffsetY < 1.0) { "New comment list opened at ${list.OffsetY}" }
+                check(find("comment-body-31") == null) { "Mounted the entire comment feed" }
                 list.JumpTo(0.0, list.MaxOffset.Y.toDouble())
-                repeat(4) { pump() }
+                waitFor("comment-body-31", "第 31 条")
+                check(find("comment-body-0") == null)
                 check(find("comment-body-0-img-0") == null)
-                if (withPictures) check(find("comment-avatar-0") == null)
+                if (withPictures) {
+                    check(find("comment-avatar-0") == null)
+                    decoded("comment-body-31-img-1")
+                    click("comment-body-31-img-1-open")
+                    decoded("picture-original")
+                    click("dismiss-picture")
+                }
                 list.JumpTo(0.0, 0.0)
                 picture("comment-body-0-img-0")
                 if (withPictures) decoded("comment-avatar-0")
+                val view = checkNotNull(find("review-list"))
+                val afterPicture = checkNotNull(find("comment-body-0")?.Parent).BoundingRect.Bottom - view.BoundingRect.Top
+                list.JumpTo(0.0, afterPicture.toDouble())
+                waitFor("replies-1")
+                click("replies-1")
+                waitFor("reply-body-1-0")
+                check(find("voice-reply-body-1-0") != null && find("reply-body-1-47") == null)
+                val replyTop = list.OffsetY + checkNotNull(find("reply-list-1")).BoundingRect.Top - view.BoundingRect.Top
+                list.JumpTo(0.0, replyTop + 2400.0)
+                repeat(4) { pump() }
+                check(find("reply-body-1-0") == null && find("reply-body-1-47") == null)
+                check((1..46).any { i ->
+                    val box = find("reply-body-1-$i")?.BoundingRect
+                    box != null && box.Bottom > view.BoundingRect.Top && box.Top < view.BoundingRect.Bottom
+                }) { "No visible replies after jumping into a long thread" }
+                list.JumpTo(0.0, list.MaxOffset.Y.toDouble())
+                waitFor("comment-body-31")
+                check(find("reply-list-1") == null)
+                list.JumpTo(0.0, afterPicture.toDouble())
+                waitFor("reply-body-1-0")
+                list.JumpTo(0.0, list.MaxOffset.Y.toDouble())
+                waitFor("comment-body-31")
+                val expandedHeight = list.MaxOffset.Y
+                systemBack()
+                repeat(3) { pump() }
+                check(list.MaxOffset.Y < expandedHeight - 2000f && find("comment-body-31") != null)
+                list.JumpTo(0.0, afterPicture.toDouble())
+                waitFor("replies-1")
+                check(find("review-list") === view && find("reply-list-1") == null)
+                println("PASS bounded comments and replies, jump, reverse scroll and retained expansion")
                 println("PASS review images, emoji, preview, back, retry and offscreen unloading")
                 click("switch--3")
                 waitFor("review-title", "作家说")

@@ -49,8 +49,8 @@ internal fun thumbnailBitmap(bytes: UByteArray, maxSide: Int): Bitmap {
 
 // Rows may share the same author. Keep a single request and decoded image
 // for that URL while any of its placements is near the visible region.
-internal class Thumbnail(private val id: Long, private val cover: Boolean, first: String, fallback: String) {
-    val positions = mutableMapOf<Any, ThumbnailPosition>()
+internal class Thumbnail(val key: Any, private val id: Long, private val cover: Boolean, first: String, fallback: String) {
+    val positions = mutableListOf<ThumbnailPosition>()
     var image by state<ReaderImage?>(null)
         private set
     private var url = first
@@ -86,45 +86,55 @@ internal class Thumbnail(private val id: Long, private val cover: Boolean, first
     }
 }
 
-internal class ThumbnailPosition(val thumbnail: Thumbnail) {
+internal class ThumbnailPosition(val row: Any, private val thumbnail: Thumbnail) {
     val bounds = ref()
     val image get() = thumbnail.image
 }
 
 internal class ThumbnailList(private val cover: Boolean) {
     private val images = mutableMapOf<Any, Thumbnail>()
+    private val mounted = mutableListOf<Thumbnail>()
 
     fun bind(row: Any, id: Long, preferred: String?, fallback: String? = null): ThumbnailPosition? {
         val second = fallback.orEmpty().trim()
         val first = preferred.orEmpty().trim().ifBlank { second }
         if (first.isEmpty()) return null
         val key = if (cover) row else first
-        val thumbnail = images.getOrPut(key) { Thumbnail(id, cover, first, second) }
-        return thumbnail.positions.getOrPut(row) { ThumbnailPosition(thumbnail) }
+        val thumbnail = images.getOrPut(key) {
+            Thumbnail(key, id, cover, first, second).also { mounted.add(it) }
+        }
+        return thumbnail.positions.firstOrNull { it.row === row } ?:
+            ThumbnailPosition(row, thumbnail).also { thumbnail.positions.add(it) }
     }
 
     fun layout(session: Session, list: Element?) {
         if (images.isEmpty()) return
-        val view = list?.GetBoundingClientRect() ?: return clear()
-        for (key in images.keys.toList()) {
-            val thumbnail = images[key] ?: continue
+        val view = list?.BoundingRect ?: return clear()
+        // Scroll offsets are already applied to these layout boxes. Prune in
+        // place without copying every map or hashing URLs on each frame.
+        for (i in mounted.size - 1 downTo 0) {
+            val thumbnail = mounted[i]
             var visible = false
-            for (row in thumbnail.positions.keys.toList()) {
-                val position = thumbnail.positions[row]?.bounds?.Current
+            for (j in thumbnail.positions.size - 1 downTo 0) {
+                val position = thumbnail.positions[j].bounds.Current
                 if (position == null || !position.IsAttached) {
-                    thumbnail.positions.remove(row)
+                    thumbnail.positions.removeAt(j)
                     continue
                 }
-                val area = position.GetBoundingClientRect()
+                val area = position.BoundingRect
                 if (area.Bottom >= view.Top - view.Height && area.Top <= view.Bottom + view.Height) visible = true
             }
             if (visible) thumbnail.load(session) else thumbnail.release()
-            if (thumbnail.positions.isEmpty()) images.remove(key)
+            if (thumbnail.positions.isEmpty()) {
+                images.remove(thumbnail.key)
+                mounted.removeAt(i)
+            }
         }
     }
 
     fun clear() {
-        for (image in images.values) image.release()
+        for (image in mounted) image.release()
+        mounted.clear()
         images.clear()
     }
 }

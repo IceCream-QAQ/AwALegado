@@ -48,7 +48,12 @@ function getReviewDetail(chapter,book,index,data,page) {
     if (Number(index) === 2 && data !== '段落 & +/?') throw '段落数据未正确传递';
     if (Number(index) === -2) {
         var items = [{id:'0', name:'白露', avatar:audio+'/avatar.png', content:{img:picture}}];
-        for (var n = 1; n < 32; n++) items.push({id:String(n),name:'渡口',content:'第 ' + n + ' 条章末评论。'});
+        items.push({id:'long',name:'渡口',avatar:picture,content:{text:'有很多回复。'+emoji,replyCount:48}});
+        for (var n = 2; n < 32; n++) items.push({
+            id:String(n),name:'渡口',avatar:audio+'/avatar.png',
+            content:{text:'第 ' + n + ' 条章末评论。' + (n%3===0 ? emoji : ''),likeCount:n,
+                img:n===31 ? audio+'/reply.png' : null}
+        });
         return {items:items};
     }
     if (Number(page) === 2) return {items:[{id:'3',name:'秋灯',content:{text:'第三条评论，来自第二页。',img:'data:image/png;base64,YWJj'}}]};
@@ -61,6 +66,15 @@ function getReviewDetail(chapter,book,index,data,page) {
     ],nextPageUrl:'next'};
 }
 function getReviewReplies(chapter,book,index,data,id,page) {
+    if (id === 'long') {
+        var replies = [];
+        for (var i = 0; i < 48; i++) replies.push({
+            id:'long-'+i,name:'读者'+i,avatar:audio+'/avatar.png',
+            content:{text:'第 '+i+' 条回复。' + (i%2===0 ? emoji : '这条回复会换行，测试不同高度的回复和滚动位置。'),
+                audio:i%4===0 ? audio+'/comment.wav' : null}
+        });
+        return {items:replies};
+    }
     if (id === 'v') return {items:[{id:'v2',name:'秋灯',avatar:audio+'/reply.png',content:{audio:audio+'/reply.wav',replyToName:'小满'}}]};
     if (id === 'r2' && Number(index) === -1) throw '此条评论的回复暂不可用';
     if (id === 'r2') return {items:[{id:'a',name:'桥头',content:'第二组的独立回复。'}]};
